@@ -1,26 +1,29 @@
 <script lang="ts">
   /**
-   * Déroulement d'une séance : enchaînement des mots, enregistrement de chaque réponse,
-   * reprise après interruption, fin de séance avec récompenses. En mode « pour le plaisir »,
+   * Déroulement d'une séance (d'une liste, « Au hasard », ou reprise) : enchaînement des mots,
+   * enregistrement de chaque réponse, fin de séance avec récompenses. En dictée « pour le plaisir »,
    * seules les étoiles sont gagnées (pas de progression ni d'élément de collection).
    */
   import { onMount } from 'svelte';
   import ExerciceMot from '../../composants/ExerciceMot.svelte';
   import { aujourdhui } from '../../domaine/dates';
-  import { ETOILES_PREMIER_COUP, ETOILES_RECOPIE, serieCourante, type Badge } from '../../domaine/recompenses';
-  import { composerSeance, composerSeancePlaisir } from '../../domaine/seance';
+  import { ETOILES_PREMIER_COUP, ETOILES_RECOPIE, MOTS_MIN_POUR_COLLECTION, serieCourante, type Badge } from '../../domaine/recompenses';
+  import { composerSeanceHasard, composerSeanceListe, composerSeancePlaisir, listeEntierementAcquise } from '../../domaine/seance';
   import type { ElementSeance, Mot, Recompenses } from '../../domaine/types';
   import { elementCollection, IDS_COLLECTION, type ElementCollection } from '../../donnees/collection';
   import { depot } from '../../donnees/depot';
   import { sonRecompense } from '../../medias/sons';
-  import { etat, retour, voixDetectee } from '../../etat.svelte';
+  import { etat, reecrireHistorique, retour, voixDetectee, type Demarrage } from '../../etat.svelte';
   import { audioDisponible } from './audio';
 
   interface Props {
     profilId: number;
-    plaisir: boolean;
+    demarrage: Demarrage;
   }
-  let { profilId, plaisir }: Props = $props();
+  let { profilId, demarrage }: Props = $props();
+
+  /** Pourquoi il n'y a rien à travailler : la dictée pour le plaisir de la liste est alors proposée. */
+  type Vide = { raison: 'tout-acquis' | 'deja-fait'; listeId: number } | { raison: 'rien' };
 
   interface Courant {
     index: number;
@@ -34,43 +37,71 @@
   let elements = $state<ElementSeance[]>([]);
   let courant = $state<Courant | null>(null);
   let fini = $state(false);
-  let vide = $state(false);
+  let vide = $state<Vide | null>(null);
+  let plaisir = $state(false);
   let etoilesGagnees = $state(0);
   let badgesGagnes = $state<Badge[]>([]);
   let annonce = $state<Badge[]>([]);
   let debloque = $state<ElementCollection | undefined>();
   let recompenses = $state<Recompenses | undefined>();
+  /** Bilan de la séance terminée, pour expliquer l'absence d'animal. */
+  let bilan = $state<{ fautes: number; repondus: number } | undefined>();
 
   const jour = aujourdhui();
   const audio = (m: Mot) => audioDisponible(m, etat.voixFr);
 
   onMount(async () => {
     await voixDetectee();
-    const mots = await depot.motsDuProfil(profilId);
-    const liste = await depot.listeActive(profilId);
+    const d = demarrage;
+    if ('plaisir' in d) return lancerPlaisir(d.plaisir);
     let depart = 0;
-    if (plaisir) {
-      elements = composerSeancePlaisir(mots, liste?.id, audio);
-    } else {
-      let s = await depot.seanceDuJour(profilId, jour);
+    if ('reprise' in d) {
+      const s = await depot.seanceEnCours(profilId, jour);
       if (!s) {
-        const e = composerSeance({ mots, listeActiveId: liste?.id, jour, audioDisponible: audio });
-        if (e.length > 0) s = await depot.creerSeance(profilId, jour, e);
-      }
-      if (!s || s.terminee) {
-        vide = true;
+        vide = { raison: 'rien' };
         return;
       }
       seanceId = s.id;
       elements = s.elements;
       depart = s.position;
-    }
-    if (elements.length === 0) {
-      vide = true;
-      return;
+    } else {
+      const mots = await depot.motsDuProfil(profilId);
+      const source = d.source;
+      const e =
+        source.type === 'liste'
+          ? composerSeanceListe({ mots, listeId: source.listeId, jour, audioDisponible: audio })
+          : composerSeanceHasard({ mots, jour, audioDisponible: audio, hasard: Math.random });
+      if (e.length === 0) {
+        if (source.type === 'hasard') vide = { raison: 'rien' };
+        else
+          vide = {
+            raison: listeEntierementAcquise(mots, source.listeId) ? 'tout-acquis' : 'deja-fait',
+            listeId: source.listeId,
+          };
+        return;
+      }
+      const s = await depot.demarrerSeance(profilId, jour, source, e);
+      reecrireHistorique({ nom: 'seance', profilId, demarrage: { reprise: true } });
+      seanceId = s.id;
+      elements = s.elements;
     }
     await charger(depart);
   });
+
+  /** Dictée de toute une liste pour le plaisir ; abandonne la séance en cours sans en créer. */
+  async function lancerPlaisir(listeId: number) {
+    const mots = await depot.motsDuProfil(profilId);
+    const e = composerSeancePlaisir(mots, listeId, audio);
+    if (e.length === 0) {
+      vide = { raison: 'rien' };
+      return;
+    }
+    await depot.abandonnerSeanceEnCours(profilId);
+    plaisir = true;
+    vide = null;
+    elements = e;
+    await charger(0);
+  }
 
   async function charger(index: number) {
     if (index >= elements.length) {
@@ -142,6 +173,10 @@
     courant = null;
     fini = true;
     recompenses = await depot.lireRecompenses(profilId);
+    if (seanceId !== undefined) {
+      const s = await depot.obtenirSeance(seanceId);
+      if (s) bilan = { fautes: s.fautes, repondus: s.repondus };
+    }
     sonRecompense();
   }
 
@@ -164,8 +199,21 @@
 
   {#if vide}
     <div class="fin">
-      <p class="titre-fin">Rien à travailler pour l’instant.</p>
-      <button type="button" class="principal grand" onclick={quitter}>Retour</button>
+      {#if vide.raison === 'tout-acquis'}
+        <p class="titre-fin">🏆 Tous les mots de cette liste sont acquis !</p>
+      {:else if vide.raison === 'deja-fait'}
+        <p class="titre-fin">👍 Plus rien à travailler aujourd’hui dans cette liste.</p>
+        <p class="gain">Ses mots reviendront demain.</p>
+      {:else}
+        <p class="titre-fin">Rien à travailler pour l’instant.</p>
+      {/if}
+      {#if vide.raison !== 'rien'}
+        {@const listeId = vide.listeId}
+        <button type="button" class="principal grand" onclick={() => lancerPlaisir(listeId)}>
+          🎧 Dictée de toute la liste, pour le plaisir
+        </button>
+      {/if}
+      <button type="button" class="secondaire grand" onclick={quitter}>Retour</button>
     </div>
   {:else if fini}
     <div class="fin">
@@ -176,10 +224,18 @@
       {/if}
       {#if debloque}
         <div class="nouveau">
-          <p>Nouveau dans ta collection :</p>
+          <p>Sans aucune faute ! Nouveau dans ta collection :</p>
           <span class="illustration">{debloque.illustration}</span>
           <strong>{debloque.nom}</strong>
         </div>
+      {:else if bilan && bilan.fautes > 0}
+        <p class="encouragement">
+          💪 Bien joué ! Termine une séance sans faute pour gagner un nouvel animal.
+        </p>
+      {:else if bilan && bilan.repondus < MOTS_MIN_POUR_COLLECTION}
+        <p class="encouragement">
+          💪 Bien joué ! Une séance sans faute d’au moins {MOTS_MIN_POUR_COLLECTION} mots fait gagner un nouvel animal.
+        </p>
       {/if}
       {#if badgesGagnes.length > 0}
         <div class="badges">
@@ -273,6 +329,12 @@
   .gain {
     font-size: 1.3rem;
     margin: 0;
+  }
+  .encouragement {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin: 0;
+    max-width: 22em;
   }
   .nouveau {
     display: flex;

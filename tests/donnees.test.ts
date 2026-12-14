@@ -18,20 +18,20 @@ const blob = (texte: string, type: string) => new Blob([texte], { type });
 
 async function profilComplet(prenom: string) {
   const id = await depot.creerProfil({ prenom, age: 8, avatar: '🦊', creeLe: LUNDI });
-  const listeId = await depot.creerListe(id, LUNDI);
+  const listeId = await depot.creerListe(id, 'Liste 4', LUNDI);
   const motId = await depot.ajouterMot(listeId, 'verre');
   await depot.definirMedia(motId, 'photo', blob('photo-' + prenom, 'image/jpeg'));
   await depot.definirMedia(motId, 'voix', blob('voix-' + prenom, 'audio/webm'));
-  await depot.creerSeance(id, LUNDI, [{ motId, exercice: 'flash', revision: false }]);
+  await depot.demarrerSeance(id, LUNDI, { type: 'liste', listeId }, [{ motId, exercice: 'flash', revision: false }]);
   return { id, listeId, motId };
 }
 
-describe('base Dexie version 1', () => {
+describe('base Dexie', () => {
   it('s’ouvre et chaque table accepte un enregistrement', async () => {
-    expect(db.verno).toBe(1);
+    expect(db.verno).toBe(2);
     await db.parametres.put({ cle: 'x', valeur: 1 });
     const p = (await db.profils.add({ prenom: 'Léa', age: 7, avatar: '🦊', creeLe: LUNDI })) as number;
-    const l = (await db.listes.add({ profilId: p, debutSemaine: LUNDI, statut: 'active' })) as number;
+    const l = (await db.listes.add({ profilId: p, nom: 'Liste 4', masquee: false, creeLe: LUNDI })) as number;
     await db.mots.add({
       profilId: p,
       listeId: l,
@@ -43,7 +43,7 @@ describe('base Dexie version 1', () => {
       lettresRatees: [],
     });
     await db.medias.add({ profilId: p, type: 'photo', blob: blob('x', 'image/jpeg') });
-    await db.seances.add({ profilId: p, date: LUNDI, elements: [], position: 0, terminee: false });
+    await db.seances.add({ profilId: p, date: LUNDI, source: { type: 'hasard' }, elements: [], position: 0, fautes: 0, repondus: 0, etat: 'en-cours' });
     await db.recompenses.put({ profilId: p, etoiles: 0, serie: 0, badges: [], collection: [] });
     for (const t of db.tablesDeDonnees) expect(await t.count()).toBe(1);
     const m = await db.medias.toArray();
@@ -65,23 +65,65 @@ describe('dépôt', () => {
     expect(await db.recompenses.get(b.id)).toBeDefined();
   });
 
-  it('créer une liste archive la précédente et garde ses mots', async () => {
-    const { id, listeId } = await profilComplet('Léa');
-    const nouvelle = await depot.creerListe(id, '2026-12-21');
-    expect((await db.listes.get(listeId))?.statut).toBe('archivee');
-    expect((await depot.listeActive(id))?.id).toBe(nouvelle);
+  it('créer une liste ne touche pas aux autres listes ; nom unique sans tenir compte des majuscules', async () => {
+    const { id, listeId, motId } = await profilComplet('Léa');
+    await db.mots.update(motId, { stade: 'dictee' });
+    const saisons = await depot.creerListe(id, 'Saisons', '2026-12-15');
+    expect((await depot.listesDuProfil(id)).map((l) => [l.nom, l.masquee])).toEqual([
+      ['Saisons', false],
+      ['Liste 4', false],
+    ]);
     expect(await depot.motsDeListe(listeId)).toHaveLength(1);
+    expect((await db.mots.get(motId))?.stade).toBe('dictee');
+    await expect(depot.creerListe(id, 'liste 4')).rejects.toThrow(/déjà/);
+    await expect(depot.creerListe(id, '  ')).rejects.toThrow(/nom/);
+    expect(await depot.motsDeListe(saisons)).toHaveLength(0);
+  });
+
+  it('renommer une liste garde ses mots et leur stade ; le nom d’une autre liste est refusé', async () => {
+    const { id, listeId, motId } = await profilComplet('Léa');
+    await db.mots.update(motId, { stade: 'trous' });
+    await depot.creerListe(id, 'Saisons');
+    await depot.renommerListe(listeId, 'Liste 4 bis');
+    expect((await depot.obtenirListe(listeId))?.nom).toBe('Liste 4 bis');
+    expect((await db.mots.get(motId))?.stade).toBe('trous');
+    await expect(depot.renommerListe(listeId, 'SAISONS')).rejects.toThrow(/déjà/);
+    await depot.renommerListe(listeId, 'liste 4 BIS');
+    expect((await depot.obtenirListe(listeId))?.nom).toBe('liste 4 BIS');
+  });
+
+  it('masquer puis réafficher une liste ; on peut ajouter un mot à une liste masquée', async () => {
+    const { listeId } = await profilComplet('Léa');
+    await depot.definirMasquage(listeId, true);
+    expect((await depot.obtenirListe(listeId))?.masquee).toBe(true);
+    await depot.ajouterMot(listeId, 'chat');
+    expect((await depot.obtenirListe(listeId))?.masquee).toBe(true);
+    await depot.definirMasquage(listeId, false);
+    expect((await depot.obtenirListe(listeId))?.masquee).toBe(false);
+  });
+
+  it('ajout en lot : à la suite, dans l’ordre, en ignorant ce qui est devenu invalide', async () => {
+    const { listeId } = await profilComplet('Léa');
+    const ids = await depot.ajouterMots(listeId, ['oiseau', 'Beaucoup', 'verre', 'pomme de terre', 'oiseau', 'lune']);
+    expect(ids).toHaveLength(3);
+    expect((await depot.motsDeListe(listeId)).map((m) => [m.texte, m.ordre])).toEqual([
+      ['verre', 0],
+      ['oiseau', 1],
+      ['beaucoup', 2],
+      ['lune', 3],
+    ]);
   });
 
   it('refuse un doublon et un caractère interdit', async () => {
     const { listeId } = await profilComplet('Léa');
     await expect(depot.ajouterMot(listeId, 'verre')).rejects.toThrow(/déjà/);
-    await expect(depot.ajouterMot(listeId, 'Verre')).rejects.toThrow(/majuscule/);
+    await expect(depot.ajouterMot(listeId, 'Verre')).rejects.toThrow(/déjà/);
+    await expect(depot.ajouterMot(listeId, 'mot2')).rejects.toThrow(/« 2 »/);
   });
 
   it('corriger un mot remet sa progression à zéro', async () => {
     const id = await depot.creerProfil({ prenom: 'Léa', age: 8, avatar: '🦊', creeLe: LUNDI });
-    const listeId = await depot.creerListe(id, LUNDI);
+    const listeId = await depot.creerListe(id, 'Liste 4', LUNDI);
     const motId = await depot.ajouterMot(listeId, 'oizeau');
     await db.mots.update(motId, { stade: 'dictee', erreurs: 2 });
     await depot.corrigerMot(motId, 'oiseau');
@@ -99,33 +141,145 @@ describe('dépôt', () => {
   it('enregistrer les réponses : étoiles, fin de séance, collection, isolation des profils', async () => {
     const a = await profilComplet('Léa');
     const b = await profilComplet('Tom');
-    const seance = (await depot.seanceDuJour(a.id, LUNDI))!;
+    const seance = (await depot.seanceEnCours(a.id, LUNDI))!;
     const r = await depot.enregistrerReponse(seance.id!, { correcte: true, exercice: 'flash' }, LUNDI, ['x', 'y']);
     expect(r.terminee).toBe(true);
-    expect(r.elementDebloque).toBe('x');
-    expect(r.recompenses).toMatchObject({ etoiles: 2, serie: 1, collection: ['x'] });
+    // Séance d'un seul mot : trop courte pour un élément de collection.
+    expect(r.elementDebloque).toBeUndefined();
+    expect(r.recompenses).toMatchObject({ etoiles: 2, serie: 1, collection: [] });
     expect(r.nouveauxBadges.map((x) => x.id)).toContain('premiere-seance');
     expect(r.mot?.stade).toBe('trous');
-    expect((await depot.seanceDuJour(a.id, LUNDI))?.terminee).toBe(true);
+    expect(await depot.seanceEnCours(a.id, LUNDI)).toBeUndefined();
+    expect(await db.seances.get(seance.id!)).toMatchObject({ etat: 'terminee', repondus: 1, fautes: 0 });
     expect(await depot.lireRecompenses(b.id)).toMatchObject({ etoiles: 0, serie: 0, collection: [] });
     expect((await db.mots.get(b.motId))?.stade).toBe('decouverte');
   });
 
-  it('séance interrompue : la position est conservée', async () => {
+  it('séance interrompue : reprise le même jour, à la même position, fautes comptées', async () => {
     const id = await depot.creerProfil({ prenom: 'Léa', age: 8, avatar: '🦊', creeLe: LUNDI });
-    const listeId = await depot.creerListe(id, LUNDI);
+    const listeId = await depot.creerListe(id, 'Liste 4', LUNDI);
     const ids = [];
     for (const m of ['un', 'deux', 'trois', 'quatre', 'cinq']) ids.push(await depot.ajouterMot(listeId, m));
-    const s = await depot.creerSeance(
+    const s = await depot.demarrerSeance(
       id,
       LUNDI,
+      { type: 'liste', listeId },
       ids.map((motId) => ({ motId, exercice: 'flash' as const, revision: false })),
     );
     for (let k = 0; k < 4; k++) await depot.enregistrerReponse(s.id!, { correcte: k % 2 === 0, exercice: 'flash' }, LUNDI, []);
-    const reprise = (await depot.seanceDuJour(id, LUNDI))!;
-    expect(reprise.position).toBe(4);
-    expect(reprise.terminee).toBe(false);
+    const reprise = (await depot.seanceEnCours(id, LUNDI))!;
+    expect(reprise).toMatchObject({ id: s.id, position: 4, repondus: 4, fautes: 2, etat: 'en-cours' });
     expect(reprise.elements[reprise.position].motId).toBe(ids[4]);
+    // Un mot retiré pendant la séance est passé sans compter comme réponse.
+    await depot.ignorerElement(s.id!, LUNDI, []);
+    expect(await db.seances.get(s.id!)).toMatchObject({ etat: 'terminee', repondus: 4, fautes: 2 });
+  });
+
+  it('une seule séance en cours : en démarrer une autre abandonne la première, progrès gardés', async () => {
+    const { id, listeId, motId } = await profilComplet('Léa');
+    const premiere = (await depot.seanceEnCours(id, LUNDI))!;
+    const autre = await depot.ajouterMot(listeId, 'chat');
+    const deuxieme = await depot.demarrerSeance(id, LUNDI, { type: 'hasard' }, [{ motId: autre, exercice: 'flash', revision: false }]);
+    expect((await db.seances.get(premiere.id!))?.etat).toBe('abandonnee');
+    expect((await depot.seanceEnCours(id, LUNDI))?.id).toBe(deuxieme.id);
+    expect(await db.seances.where('profilId').equals(id).filter((s) => s.etat === 'en-cours').count()).toBe(1);
+    await depot.enregistrerReponse(deuxieme.id!, { correcte: true, exercice: 'flash' }, LUNDI, []);
+    // Progrès d'une séance abandonnée conservés.
+    const troisieme = await depot.demarrerSeance(id, LUNDI, { type: 'liste', listeId }, [{ motId, exercice: 'flash', revision: false }]);
+    await depot.enregistrerReponse(troisieme.id!, { correcte: true, exercice: 'flash' }, LUNDI, []);
+    await depot.demarrerSeance(id, LUNDI, { type: 'hasard' }, [{ motId, exercice: 'trous', revision: false }]);
+    expect((await db.mots.get(motId))?.stade).toBe('trous');
+    expect((await db.mots.get(autre))?.stade).toBe('trous');
+    // Une séance abandonnée ne peut plus avancer.
+    await expect(depot.enregistrerReponse(premiere.id!, { correcte: true, exercice: 'flash' }, LUNDI, [])).rejects.toThrow();
+  });
+
+  it('séance de la veille : pas proposée à la reprise', async () => {
+    const { id } = await profilComplet('Léa');
+    expect(await depot.seanceEnCours(id, LUNDI)).toBeDefined();
+    expect(await depot.seanceEnCours(id, '2026-12-15')).toBeUndefined();
+  });
+
+  it('abandonner la séance en cours (dictée pour le plaisir) sans en créer', async () => {
+    const { id } = await profilComplet('Léa');
+    await depot.abandonnerSeanceEnCours(id);
+    expect(await depot.seanceEnCours(id, LUNDI)).toBeUndefined();
+    expect(await db.seances.count()).toBe(1);
+  });
+});
+
+describe('collection : séances sans faute (recompenses)', () => {
+  const CATALOGUE = ['renard', 'hibou', 'loutre'];
+
+  async function profilAvecMots(n: number) {
+    const id = await depot.creerProfil({ prenom: 'Léa', age: 8, avatar: '🦊', creeLe: LUNDI });
+    const listeId = await depot.creerListe(id, 'Liste 4', LUNDI);
+    const mots = 'abcdefghijklmnopqrst'.slice(0, n).split('').map((c) => 'mot' + c);
+    const ids = await depot.ajouterMots(listeId, mots);
+    return { id, listeId, ids };
+  }
+
+  async function jouer(profilId: number, motIds: number[], fautes: number[] = [], jour = LUNDI) {
+    const s = await depot.demarrerSeance(
+      profilId,
+      jour,
+      { type: 'hasard' },
+      motIds.map((motId) => ({ motId, exercice: 'flash' as const, revision: false })),
+    );
+    let dernier;
+    for (let i = 0; i < motIds.length; i++) {
+      dernier = await depot.enregistrerReponse(s.id!, { correcte: !fautes.includes(i), exercice: 'flash' }, jour, CATALOGUE);
+    }
+    return dernier!;
+  }
+
+  it('déblocage : séance de 5 mots sans faute', async () => {
+    const { id, ids } = await profilAvecMots(5);
+    const r = await jouer(id, ids);
+    expect(r.terminee).toBe(true);
+    expect(r.elementDebloque).toBe('renard');
+    expect(r.recompenses.collection).toEqual(['renard']);
+  });
+
+  it('séance avec une faute : pas d’animal, étoiles gardées', async () => {
+    const { id, ids } = await profilAvecMots(6);
+    const r = await jouer(id, ids, [3]);
+    expect(r.elementDebloque).toBeUndefined();
+    expect(r.recompenses.collection).toEqual([]);
+    expect(r.recompenses.etoiles).toBe(10);
+  });
+
+  it('séance trop courte : 4 mots sans faute, pas d’animal', async () => {
+    const { id, ids } = await profilAvecMots(4);
+    expect((await jouer(id, ids)).elementDebloque).toBeUndefined();
+  });
+
+  it('plusieurs séances sans faute le même jour : un animal chacune ; la série compte le jour une fois', async () => {
+    const { id, ids } = await profilAvecMots(10);
+    const r1 = await jouer(id, ids.slice(0, 5));
+    const r2 = await jouer(id, ids.slice(5));
+    expect([r1.elementDebloque, r2.elementDebloque]).toEqual(['renard', 'hibou']);
+    expect(r2.recompenses.serie).toBe(1);
+  });
+
+  it('séance abandonnée : pas d’animal, progrès gardés', async () => {
+    const { id, ids } = await profilAvecMots(6);
+    const s = await depot.demarrerSeance(id, LUNDI, { type: 'hasard' }, ids.map((motId) => ({ motId, exercice: 'flash' as const, revision: false })));
+    for (let i = 0; i < 5; i++) await depot.enregistrerReponse(s.id!, { correcte: true, exercice: 'flash' }, LUNDI, CATALOGUE);
+    await depot.demarrerSeance(id, LUNDI, { type: 'hasard' }, [{ motId: ids[5], exercice: 'flash', revision: false }]);
+    expect((await depot.lireRecompenses(id)).collection).toEqual([]);
+    expect((await db.mots.get(ids[0]))?.stade).toBe('trous');
+  });
+
+  it('liste acquise : badge dès qu’une liste du profil est entièrement acquise, même masquée', async () => {
+    const { id, listeId, ids } = await profilAvecMots(1);
+    await depot.creerListe(id, 'Saisons');
+    await depot.definirMasquage(listeId, true);
+    await db.mots.update(ids[0], { stade: 'dictee', reussitesDictee: ['2026-12-12'] });
+    const s = await depot.demarrerSeance(id, LUNDI, { type: 'hasard' }, [{ motId: ids[0], exercice: 'dictee', revision: false }]);
+    const r = await depot.enregistrerReponse(s.id!, { correcte: true, exercice: 'dictee' }, LUNDI, CATALOGUE);
+    expect(r.mot?.stade).toBe('acquis');
+    expect(r.nouveauxBadges.map((b) => b.id)).toContain('premiere-liste-acquise');
   });
 });
 

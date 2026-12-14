@@ -7,8 +7,6 @@ export const MOTS_PAR_SEANCE = 10;
 export interface EntreeComposition {
   /** Tous les mots du profil. */
   mots: Mot[];
-  /** Identifiant de la liste active du profil, s'il y en a une. */
-  listeActiveId?: number;
   jour: DateJour;
   /** Vrai si le mot peut être prononcé (voix du parent ou synthèse française). */
   audioDisponible: (mot: Mot) => boolean;
@@ -33,54 +31,83 @@ function element(mot: Mot, revision: boolean, audio: boolean): ElementSeance | n
   return { motId: mot.id!, exercice, revision };
 }
 
-/**
- * Compose la séance du jour : au plus 10 mots, d'abord ceux de la liste active non acquis
- * et non travaillés ce jour, puis les révisions. Liste vide si rien n'est à travailler.
- */
-export function composerSeance({ mots, listeActiveId, jour, audioDisponible }: EntreeComposition): ElementSeance[] {
-  const pasEncoreCeJour = (m: Mot) => m.derniereFois !== jour;
-
-  const actifs = mots
-    .filter((m) => m.listeId === listeActiveId && m.stade !== 'acquis' && pasEncoreCeJour(m))
-    .sort(parAnciennete);
-
-  const revisions = mots
-    .filter(
-      (m) =>
-        pasEncoreCeJour(m) &&
-        ((m.listeId !== listeActiveId && m.stade !== 'acquis') || revisionDue(m, jour)),
-    )
-    .sort(parAnciennete);
-
+/** Ajoute des mots à une séance, dans l'ordre donné, sans doublon, jusqu'à 10. */
+function remplir(groupes: { mots: Mot[]; revision: boolean }[], audioDisponible: (m: Mot) => boolean): ElementSeance[] {
   const resultat: ElementSeance[] = [];
   const vus = new Set<number>();
-  const ajouter = (m: Mot, revision: boolean) => {
-    if (resultat.length >= MOTS_PAR_SEANCE || vus.has(m.id!)) return;
-    const e = element(m, revision, audioDisponible(m));
-    if (!e) return;
-    vus.add(m.id!);
-    resultat.push(e);
-  };
-  actifs.forEach((m) => ajouter(m, false));
-  revisions.forEach((m) => ajouter(m, true));
+  for (const { mots, revision } of groupes) {
+    for (const m of mots) {
+      if (resultat.length >= MOTS_PAR_SEANCE) return resultat;
+      if (vus.has(m.id!)) continue;
+      const e = element(m, revision, audioDisponible(m));
+      if (!e) continue;
+      vus.add(m.id!);
+      resultat.push(e);
+    }
+  }
   return resultat;
 }
 
-/** Vrai si la liste active existe, n'est pas vide et que tous ses mots sont acquis. */
-export function listeEntierementAcquise(mots: Mot[], listeActiveId?: number): boolean {
-  if (listeActiveId === undefined) return false;
-  const liste = mots.filter((m) => m.listeId === listeActiveId);
+/**
+ * Séance d'une liste : au plus 10 mots de la liste, non acquis et pas encore travaillés ce jour,
+ * les jamais travaillés d'abord puis les plus anciens. Liste vide si rien n'est à travailler.
+ */
+export function composerSeanceListe({ mots, listeId, jour, audioDisponible }: EntreeComposition & { listeId: number }): ElementSeance[] {
+  const aTravailler = mots
+    .filter((m) => m.listeId === listeId && m.stade !== 'acquis' && m.derniereFois !== jour)
+    .sort(parAnciennete);
+  return remplir([{ mots: aTravailler, revision: false }], audioDisponible);
+}
+
+/** Mélange de Fisher-Yates ; `hasard` renvoie un nombre dans [0, 1[. */
+export function melanger<T>(valeurs: readonly T[], hasard: () => number): T[] {
+  const r = [...valeurs];
+  for (let i = r.length - 1; i > 0; i--) {
+    const j = Math.floor(hasard() * (i + 1));
+    [r[i], r[j]] = [r[j], r[i]];
+  }
+  return r;
+}
+
+/**
+ * Séance « Au hasard » : au plus 10 mots de toutes les listes, masquées comprises, pas encore
+ * travaillés ce jour. D'abord les révisions dues (les plus en retard d'abord), puis des mots non
+ * acquis tirés au sort, puis des mots acquis tirés au sort pour compléter.
+ */
+export function composerSeanceHasard({ mots, jour, audioDisponible, hasard }: EntreeComposition & { hasard: () => number }): ElementSeance[] {
+  const libres = mots.filter((m) => m.derniereFois !== jour);
+  const dues = libres
+    .filter((m) => revisionDue(m, jour))
+    .sort((a, b) => ((a.prochaineRevision ?? '') < (b.prochaineRevision ?? '') ? -1 : (a.prochaineRevision ?? '') > (b.prochaineRevision ?? '') ? 1 : a.ordre - b.ordre));
+  const nonAcquis = libres.filter((m) => m.stade !== 'acquis');
+  const acquis = libres.filter((m) => m.stade === 'acquis' && !revisionDue(m, jour));
+  return remplir(
+    [
+      { mots: dues, revision: true },
+      { mots: melanger(nonAcquis, hasard), revision: false },
+      { mots: melanger(acquis, hasard), revision: true },
+    ],
+    audioDisponible,
+  );
+}
+
+/** Vrai si la liste a des mots et qu'ils sont tous acquis. */
+export function listeEntierementAcquise(mots: Mot[], listeId?: number): boolean {
+  if (listeId === undefined) return false;
+  const liste = mots.filter((m) => m.listeId === listeId);
   return liste.length > 0 && liste.every((m) => m.stade === 'acquis');
 }
 
-/** Dictée « pour le plaisir » de toute la liste active (mots sans audio en mot à trous). */
-export function composerSeancePlaisir(
-  mots: Mot[],
-  listeActiveId: number | undefined,
-  audioDisponible: (mot: Mot) => boolean,
-): ElementSeance[] {
+/** Vrai si au moins une liste du profil, masquée ou non, a des mots et qu'ils sont tous acquis. */
+export function uneListeAcquise(mots: Mot[]): boolean {
+  const listes = new Set(mots.map((m) => m.listeId));
+  return [...listes].some((id) => listeEntierementAcquise(mots, id));
+}
+
+/** Dictée « pour le plaisir » de toute une liste (mots sans audio en mot à trous). */
+export function composerSeancePlaisir(mots: Mot[], listeId: number, audioDisponible: (mot: Mot) => boolean): ElementSeance[] {
   return mots
-    .filter((m) => m.listeId === listeActiveId)
+    .filter((m) => m.listeId === listeId)
     .sort((a, b) => a.ordre - b.ordre)
     .map((m) => ({ motId: m.id!, exercice: audioDisponible(m) ? 'dictee' : 'trous', revision: false }));
 }

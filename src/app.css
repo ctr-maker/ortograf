@@ -120,3 +120,11 @@ label {
   align-items: center;
   flex-wrap: wrap;
 }
+button.lien {
+  border: none;
+  background: none;
+  color: #3b6fd8;
+  text-decoration: underline;
+  min-height: 44px;
+  align-self: center;
+}

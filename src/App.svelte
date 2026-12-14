@@ -4,6 +4,7 @@
   import { pinDefini } from './donnees/acces';
   import { depot } from './donnees/depot';
   import { demanderStockagePersistant } from './donnees/stockage';
+  import { verifierVersionDonnees } from './donnees/versionDonnees';
   import { estEcranParent, etat, fermerParent, initialiserNavigation, suivreDetectionVoix } from './etat.svelte';
   import { detecterVoixFrancaise } from './medias/prononciation';
   import Accueil from './ecrans/Accueil.svelte';
@@ -15,11 +16,14 @@
   import EditionMot from './ecrans/parent/EditionMot.svelte';
   import EditionProfil from './ecrans/parent/EditionProfil.svelte';
   import EspaceParent from './ecrans/parent/EspaceParent.svelte';
+  import Listes from './ecrans/parent/Listes.svelte';
   import ListeMots from './ecrans/parent/ListeMots.svelte';
   import Sauvegarde from './ecrans/parent/Sauvegarde.svelte';
   import Suivi from './ecrans/parent/Suivi.svelte';
 
   let erreurDemarrage = $state('');
+  /** Vrai quand la base a été ouverte par une version plus récente de l'application. */
+  let baseTropRecente = $state(false);
 
   /** En développement, `?persistance=refusee` simule un refus du stockage persistant. */
   function stockageSimule(): StorageManager | undefined {
@@ -32,6 +36,12 @@
   onMount(async () => {
     try {
       await depot.db.open();
+      if (!(await verifierVersionDonnees(depot))) {
+        baseTropRecente = true;
+        erreurDemarrage =
+          "Une version plus récente d'Ortograf a déjà ouvert vos données. Rechargez l'application pour utiliser cette version.";
+        return;
+      }
       etat.stockagePersistant = await demanderStockagePersistant(depot, stockageSimule());
       // En développement, `?voix=aucune` simule un appareil sans voix française.
       if (import.meta.env.DEV && new URLSearchParams(location.search).get('voix') === 'aucune') etat.voixFr = false;
@@ -61,7 +71,12 @@
 <svelte:window onpointerdown={relancerMinuterie} onkeydown={relancerMinuterie} oninput={relancerMinuterie} />
 
 {#if erreurDemarrage}
-  <p class="avertissement" style="margin: 16px">{erreurDemarrage}</p>
+  <div style="margin: 16px; display: flex; flex-direction: column; gap: 12px">
+    <p class="avertissement">{erreurDemarrage}</p>
+    {#if baseTropRecente}
+      <button type="button" class="principal" onclick={() => location.reload()}>Recharger l’application</button>
+    {/if}
+  </div>
 {:else}
   {@const e = etat.ecran}
   {#key e}
@@ -74,15 +89,17 @@
     {:else if e.nom === 'enfant'}
       <EspaceEnfant profilId={e.profilId} />
     {:else if e.nom === 'seance'}
-      <Seance profilId={e.profilId} plaisir={e.plaisir} />
+      <Seance profilId={e.profilId} demarrage={e.demarrage} />
     {:else if e.nom === 'collection'}
       <Collection profilId={e.profilId} />
     {:else if etat.parentOuvert && e.nom === 'parent'}
       <EspaceParent />
     {:else if etat.parentOuvert && e.nom === 'profil'}
       <EditionProfil profilId={e.profilId} />
+    {:else if etat.parentOuvert && e.nom === 'listes'}
+      <Listes profilId={e.profilId} />
     {:else if etat.parentOuvert && e.nom === 'liste'}
-      <ListeMots profilId={e.profilId} />
+      <ListeMots listeId={e.listeId} />
     {:else if etat.parentOuvert && e.nom === 'mot'}
       <EditionMot motId={e.motId} />
     {:else if etat.parentOuvert && e.nom === 'suivi'}

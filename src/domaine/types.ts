@@ -14,8 +14,11 @@ export interface Profil {
 export interface Liste {
   id?: number;
   profilId: number;
-  debutSemaine: DateJour;
-  statut: 'active' | 'archivee';
+  /** Nom libre choisi par le parent (« Liste 4 », « Saisons »). */
+  nom: string;
+  /** Une liste masquée n'est plus proposée à l'enfant, mais ses mots restent révisés. */
+  masquee: boolean;
+  creeLe: DateJour;
 }
 
 export interface Mot {
@@ -58,14 +61,24 @@ export interface ElementSeance {
   revision: boolean;
 }
 
+/** Ce que l'enfant a choisi de travailler. */
+export type SourceSeance = { type: 'liste'; listeId: number } | { type: 'hasard' };
+
+export type EtatSeance = 'en-cours' | 'terminee' | 'abandonnee';
+
 export interface Seance {
   id?: number;
   profilId: number;
   date: DateJour;
+  source: SourceSeance;
   elements: ElementSeance[];
-  /** Nombre d'éléments déjà répondus. */
+  /** Nombre d'éléments déjà passés (répondus ou ignorés). */
   position: number;
-  terminee: boolean;
+  /** Réponses fausses au premier essai. */
+  fautes: number;
+  /** Éléments réellement répondus (hors mots retirés pendant la séance). */
+  repondus: number;
+  etat: EtatSeance;
 }
 
 export interface Recompenses {

@@ -1,8 +1,9 @@
 import { ecartJours, type DateJour } from '../domaine/dates';
+import { convertirListesV1, convertirSeanceV1, type ListeV1, type SeanceV1 } from '../domaine/conversion';
 import type { OrtografDB } from './db';
 
 export const FORMAT_SAUVEGARDE = 'ortograf-sauvegarde';
-export const VERSION_SAUVEGARDE = 1;
+export const VERSION_SAUVEGARDE = 2;
 export const JOURS_AVANT_RAPPEL = 30;
 
 const TABLES = ['parametres', 'profils', 'listes', 'mots', 'medias', 'seances', 'recompenses'] as const;
@@ -70,6 +71,19 @@ export async function exporterDonnees(db: OrtografDB, maintenant = new Date()): 
   });
 }
 
+/** Version 1 → 2 : listes de la semaine nommées, séances converties (comme la migration de la base). */
+function convertirFichierV1(f: FichierSauvegarde): FichierSauvegarde {
+  return {
+    ...f,
+    version: VERSION_SAUVEGARDE,
+    donnees: {
+      ...f.donnees,
+      listes: convertirListesV1(f.donnees.listes as ListeV1[]),
+      seances: (f.donnees.seances as SeanceV1[]).map(convertirSeanceV1),
+    },
+  };
+}
+
 /** Vérifie le format, la version et la structure d'un fichier, sans toucher à la base. */
 export function lireSauvegarde(texte: string): FichierSauvegarde {
   let brut: unknown;
@@ -97,7 +111,8 @@ export function lireSauvegarde(texte: string): FichierSauvegarde {
       throw new SauvegardeInvalide('La sauvegarde contient un média abîmé.');
     }
   }
-  // Les futures versions du format seront converties ici vers la version courante.
+  // Les anciennes versions du format sont converties ici vers la version courante.
+  if (f.version === 1) return convertirFichierV1(f as FichierSauvegarde);
   return f as FichierSauvegarde;
 }
 

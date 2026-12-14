@@ -3,6 +3,8 @@ import type { Recompenses } from './types';
 
 export const ETOILES_PREMIER_COUP = 2;
 export const ETOILES_RECOPIE = 1;
+/** Nombre minimal de réponses dans une séance pour débloquer un élément de collection. */
+export const MOTS_MIN_POUR_COLLECTION = 5;
 
 export interface Badge {
   id: string;
@@ -45,7 +47,8 @@ export function mettreAJourSerie(r: Recompenses, jour: DateJour): Recompenses {
 }
 
 export interface ContexteBadges {
-  listeActiveAcquise: boolean;
+  /** Vrai si au moins une liste du profil est entièrement acquise. */
+  uneListeAcquise: boolean;
 }
 
 /** Renvoie les récompenses avec les nouveaux badges mérités, et la liste de ces nouveaux badges. */
@@ -54,12 +57,17 @@ export function attribuerBadges(r: Recompenses, ctx: ContexteBadges): { recompen
     'premiere-seance': r.derniereSeanceTerminee !== undefined,
     'serie-5': r.serie >= 5,
     'serie-10': r.serie >= 10,
-    'premiere-liste-acquise': ctx.listeActiveAcquise,
+    'premiere-liste-acquise': ctx.uneListeAcquise,
     'etoiles-100': r.etoiles >= 100,
   };
   const nouveaux = BADGES.filter((b) => merites[b.id] && !r.badges.includes(b.id));
   if (nouveaux.length === 0) return { recompenses: r, nouveaux };
   return { recompenses: { ...r, badges: [...r.badges, ...nouveaux.map((b) => b.id)] }, nouveaux };
+}
+
+/** Vrai si une séance terminée mérite un élément de collection : sans faute et au moins 5 réponses. */
+export function meriteElementCollection({ fautes, repondus }: { fautes: number; repondus: number }): boolean {
+  return fautes === 0 && repondus >= MOTS_MIN_POUR_COLLECTION;
 }
 
 /** Débloque le prochain élément de la collection non encore obtenu, s'il en reste. */

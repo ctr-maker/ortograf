@@ -4,7 +4,8 @@
   import Entete from '../../composants/Entete.svelte';
   import { aujourdhui, formaterDate } from '../../domaine/dates';
   import { serieCourante } from '../../domaine/recompenses';
-  import type { Mot, Profil, Recompenses, Stade } from '../../domaine/types';
+  import { revisionDue } from '../../domaine/progression';
+  import type { Liste, Mot, Profil, Recompenses, Stade } from '../../domaine/types';
   import { depot } from '../../donnees/depot';
 
   interface Props {
@@ -15,19 +16,24 @@
   const NOMS: Record<Stade, string> = { decouverte: 'Découverte', trous: 'Mot à trous', dictee: 'Dictée', acquis: 'Acquis ✓' };
 
   let profil = $state<Profil | undefined>();
-  let actifs = $state<Mot[]>([]);
-  let revisions = $state<Mot[]>([]);
+  let parListe = $state<{ liste: Liste; mots: Mot[] }[]>([]);
+  let dues = $state<{ mot: Mot; liste?: string }[]>([]);
   let recompenses = $state<Recompenses | undefined>();
   let derniere = $state<string | undefined>();
 
   onMount(async () => {
     profil = await depot.obtenirProfil(profilId);
-    const liste = await depot.listeActive(profilId);
+    const jour = aujourdhui();
+    const listes = await depot.listesDuProfil(profilId);
     const tous = await depot.motsDuProfil(profilId);
-    actifs = tous.filter((m) => m.listeId === liste?.id).sort((a, b) => a.ordre - b.ordre);
-    revisions = tous.filter(
-      (m) => m.listeId !== liste?.id && (m.stade !== 'acquis' || m.prochaineRevision !== undefined),
-    );
+    parListe = listes.map((liste) => ({
+      liste,
+      mots: tous.filter((m) => m.listeId === liste.id).sort((a, b) => a.ordre - b.ordre),
+    }));
+    dues = tous
+      .filter((m) => revisionDue(m, jour))
+      .sort((a, b) => ((a.prochaineRevision ?? '') < (b.prochaineRevision ?? '') ? -1 : 1))
+      .map((mot) => ({ mot, liste: listes.find((l) => l.id === mot.listeId)?.nom }));
     recompenses = await depot.lireRecompenses(profilId);
     derniere = (await depot.derniereSeance(profilId))?.date;
   });
@@ -42,39 +48,45 @@
       <p>Étoiles : <strong>{recompenses?.etoiles ?? 0} ⭐</strong></p>
     </div>
 
-    <section>
-      <h2>Liste de la semaine</h2>
-      {#if actifs.length === 0}
-        <p class="discret">Aucun mot dans la liste active.</p>
-      {:else}
-        <table>
-          <thead><tr><th>Mot</th><th>Stade</th><th>Erreurs</th></tr></thead>
-          <tbody>
-            {#each actifs as m (m.id)}
-              <tr><td class="mot">{m.texte}</td><td>{NOMS[m.stade]}</td><td>{m.erreurs}</td></tr>
-            {/each}
-          </tbody>
-        </table>
-      {/if}
-    </section>
+    {#if parListe.length === 0}
+      <p class="discret">Aucune liste pour l’instant.</p>
+    {/if}
+    {#each parListe as { liste, mots } (liste.id)}
+      <section>
+        <h2>{liste.nom}{#if liste.masquee}{" "}<span class="discret">(masquée)</span>{/if}</h2>
+        {#if mots.length === 0}
+          <p class="discret">Aucun mot dans cette liste.</p>
+        {:else}
+          <table>
+            <thead><tr><th>Mot</th><th>Stade</th><th>Erreurs</th></tr></thead>
+            <tbody>
+              {#each mots as m (m.id)}
+                <tr>
+                  <td class="mot">{m.texte}</td>
+                  <td>
+                    {NOMS[m.stade]}
+                    {#if m.stade === 'acquis' && m.prochaineRevision}<br /><span class="discret">révision le {formaterDate(m.prochaineRevision)}</span>{/if}
+                  </td>
+                  <td>{m.erreurs}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      </section>
+    {/each}
 
     <section>
-      <h2>Mots en révision</h2>
-      {#if revisions.length === 0}
-        <p class="discret">Aucun mot des semaines précédentes en révision.</p>
+      <h2>Révisions dues</h2>
+      {#if dues.length === 0}
+        <p class="discret">Aucune révision due aujourd’hui.</p>
       {:else}
+        <p class="discret">Ces mots seront proposés en priorité dans les séances « Au hasard ».</p>
         <table>
-          <thead><tr><th>Mot</th><th>Stade</th><th>Erreurs</th></tr></thead>
+          <thead><tr><th>Mot</th><th>Liste</th><th>Prévue le</th></tr></thead>
           <tbody>
-            {#each revisions as m (m.id)}
-              <tr>
-                <td class="mot">{m.texte}</td>
-                <td>
-                  {NOMS[m.stade]}
-                  {#if m.stade === 'acquis' && m.prochaineRevision}<br /><span class="discret">révision le {formaterDate(m.prochaineRevision)}</span>{/if}
-                </td>
-                <td>{m.erreurs}</td>
-              </tr>
+            {#each dues as { mot, liste } (mot.id)}
+              <tr><td class="mot">{mot.texte}</td><td>{liste ?? '—'}</td><td>{formaterDate(mot.prochaineRevision!)}</td></tr>
             {/each}
           </tbody>
         </table>

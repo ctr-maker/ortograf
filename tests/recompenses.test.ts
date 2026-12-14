@@ -3,9 +3,11 @@ import { ajouterJours } from '../src/domaine/dates';
 import {
   ETOILES_PREMIER_COUP,
   ETOILES_RECOPIE,
+  MOTS_MIN_POUR_COLLECTION,
   ajouterEtoiles,
   attribuerBadges,
   debloquerElement,
+  meriteElementCollection,
   mettreAJourSerie,
   serieCourante,
 } from '../src/domaine/recompenses';
@@ -58,18 +60,18 @@ describe('série de jours', () => {
 describe('badges', () => {
   it('première liste acquise : attribué une seule fois, avec annonce', () => {
     const r0 = recompensesInitiales(1);
-    const a = attribuerBadges(r0, { listeActiveAcquise: true });
+    const a = attribuerBadges(r0, { uneListeAcquise: true });
     expect(a.nouveaux.map((b) => b.id)).toEqual(['premiere-liste-acquise']);
-    const b = attribuerBadges(a.recompenses, { listeActiveAcquise: true });
+    const b = attribuerBadges(a.recompenses, { uneListeAcquise: true });
     expect(b.nouveaux).toEqual([]);
     expect(b.recompenses.badges).toEqual(['premiere-liste-acquise']);
   });
   it('première séance, séries de 5 et 10 jours, 100 étoiles', () => {
     let r = recompensesInitiales(1);
     r = mettreAJourSerie(r, LUNDI);
-    expect(attribuerBadges(r, { listeActiveAcquise: false }).nouveaux.map((b) => b.id)).toEqual(['premiere-seance']);
+    expect(attribuerBadges(r, { uneListeAcquise: false }).nouveaux.map((b) => b.id)).toEqual(['premiere-seance']);
     r = { ...r, serie: 10, etoiles: 100 };
-    expect(attribuerBadges(r, { listeActiveAcquise: false }).nouveaux.map((b) => b.id)).toEqual([
+    expect(attribuerBadges(r, { uneListeAcquise: false }).nouveaux.map((b) => b.id)).toEqual([
       'premiere-seance',
       'serie-5',
       'serie-10',
@@ -90,5 +92,15 @@ describe('collection', () => {
   it('collection complète : rien de plus', () => {
     const r = { ...recompensesInitiales(1), collection: [...catalogue] };
     expect(debloquerElement(r, catalogue).element).toBeUndefined();
+  });
+});
+
+describe('meriteElementCollection (recompenses)', () => {
+  it('sans faute et au moins 5 réponses', () => {
+    expect(meriteElementCollection({ fautes: 0, repondus: 5 })).toBe(true);
+    expect(meriteElementCollection({ fautes: 0, repondus: 12 })).toBe(true);
+    expect(meriteElementCollection({ fautes: 1, repondus: 10 })).toBe(false);
+    expect(meriteElementCollection({ fautes: 0, repondus: 4 })).toBe(false);
+    expect(MOTS_MIN_POUR_COLLECTION).toBe(5);
   });
 });

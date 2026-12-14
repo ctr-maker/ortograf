@@ -1,8 +1,8 @@
 import { normaliser } from './verification';
 
-export const MOTS_MAX_PAR_LISTE = 20;
 export const LONGUEUR_MAX_MOT = 30;
 export const LONGUEUR_MAX_PHRASE = 120;
+export const LONGUEUR_MAX_NOM_LISTE = 40;
 
 /**
  * Lettres que l'enfant peut taper sur le clavier intégré : a–z, la rangée d'accents,
@@ -21,13 +21,12 @@ export type Resultat = { ok: true; valeur: string } | { ok: false; message: stri
 function decrireCaractere(c: string): string {
   if (c === ' ') return 'un espace';
   if (/\d/.test(c)) return `le chiffre « ${c} »`;
-  if (c !== c.toLowerCase()) return `la majuscule « ${c} »`;
   return `le caractère « ${c} »`;
 }
 
-/** Valide un mot saisi par le parent (spec listes-de-mots). */
+/** Valide un mot saisi par le parent (spec listes-de-mots). Les majuscules sont mises en minuscules. */
 export function validerMot(saisie: string, motsExistants: readonly string[] = []): Resultat {
-  const mot = normaliser(saisie);
+  const mot = normaliser(saisie).trim().toLocaleLowerCase('fr');
   if (mot.length === 0) return { ok: false, message: 'Saisissez un mot.' };
   for (const c of mot) {
     if (!LETTRES_AUTORISEES.has(c)) {
@@ -43,10 +42,21 @@ export function validerMot(saisie: string, motsExistants: readonly string[] = []
   if (motsExistants.map(normaliser).includes(mot)) {
     return { ok: false, message: `« ${mot} » est déjà dans la liste.` };
   }
-  if (motsExistants.length >= MOTS_MAX_PAR_LISTE) {
-    return { ok: false, message: `Une liste contient au plus ${MOTS_MAX_PAR_LISTE} mots.` };
-  }
   return { ok: true, valeur: mot };
+}
+
+/** Valide le nom d'une liste : 1 à 40 caractères, unique pour le profil sans tenir compte des majuscules. */
+export function validerNomListe(saisie: string, nomsExistants: readonly string[] = []): Resultat {
+  const nom = normaliser(saisie).trim().replace(/\s+/g, ' ');
+  if (nom.length === 0) return { ok: false, message: 'Donnez un nom à la liste, par exemple « Liste 4 ».' };
+  if ([...nom].length > LONGUEUR_MAX_NOM_LISTE) {
+    return { ok: false, message: `Le nom fait au plus ${LONGUEUR_MAX_NOM_LISTE} caractères.` };
+  }
+  const cle = nom.toLocaleLowerCase('fr');
+  if (nomsExistants.some((n) => normaliser(n).trim().toLocaleLowerCase('fr') === cle)) {
+    return { ok: false, message: `Une liste s'appelle déjà « ${nom} ».` };
+  }
+  return { ok: true, valeur: nom };
 }
 
 /** Valide une phrase de contexte facultative. Une saisie vide est acceptée (pas de phrase). */
@@ -70,4 +80,35 @@ export function validerProfil(prenom: string, age: number): { prenom?: string; a
   else if ([...p].length > 20) erreurs.prenom = 'Le prénom fait au plus 20 caractères.';
   if (!Number.isInteger(age) || age < 5 || age > 11) erreurs.age = "L'âge doit être compris entre 5 et 11 ans.";
   return erreurs;
+}
+
+export interface AnalyseCollage {
+  /** Mots valides, normalisés, dans l'ordre du texte, sans doublon. */
+  acceptes: string[];
+  /** Morceaux refusés, tels que saisis, avec la raison. */
+  refuses: { saisie: string; message: string }[];
+  /** Mots déjà dans la liste, ou répétés dans le texte collé. */
+  dejaPresents: string[];
+}
+
+/**
+ * Découpe un texte collé en mots (virgules, points-virgules, retours à la ligne), ignore les
+ * morceaux vides, et valide chaque mot sans rien enregistrer (décision 5 du design).
+ */
+export function analyserCollage(texte: string, motsExistants: readonly string[] = []): AnalyseCollage {
+  const res: AnalyseCollage = { acceptes: [], refuses: [], dejaPresents: [] };
+  const existants = motsExistants.map((m) => normaliser(m));
+  for (const morceau of texte.split(/[,;\r\n]+/)) {
+    const saisie = morceau.trim();
+    if (saisie === '') continue;
+    const r = validerMot(saisie);
+    if (!r.ok) {
+      res.refuses.push({ saisie, message: r.message });
+    } else if (existants.includes(r.valeur) || res.acceptes.includes(r.valeur)) {
+      if (!res.dejaPresents.includes(r.valeur)) res.dejaPresents.push(r.valeur);
+    } else {
+      res.acceptes.push(r.valeur);
+    }
+  }
+  return res;
 }

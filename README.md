@@ -1,7 +1,14 @@
 # Ortograf
 
-Application web progressive (PWA) d'entraînement aux mots de la dictée de la semaine, pour un usage familial sur téléphone Android.
+Application web progressive (PWA) d'entraînement à l'orthographe des listes de mots de l'école, pour un usage familial sur téléphone Android.
 Toutes les données (code parent, profils, listes, photos, voix, progression) restent dans le navigateur de l'appareil.
+
+## Utilisation
+
+- **Listes nommées** : dans l'espace parent, « Listes de mots » d'un profil. Chaque liste a un nom libre (« Liste 4 », « Saisons »), sans limite de nombre de mots. Une liste peut être renommée ou masquée : l'enfant ne la voit plus, mais ses mots restent proposés dans les séances « Au hasard ».
+- **Coller une liste** : dans une liste, « Coller une liste de mots » accepte des mots séparés par des virgules, des points-virgules ou des retours à la ligne. Les majuscules sont mises en minuscules. Un aperçu montre les mots ajoutés, refusés (avec la raison) et déjà présents, avant de confirmer.
+- **Choix de la séance** : l'enfant choisit une liste ou « Au hasard » (révisions dues d'abord, puis mots non acquis, puis mots acquis, 10 mots au plus). Plusieurs séances par jour sont possibles ; une seule est en cours à la fois, et en choisir une autre abandonne la précédente sans perdre les progrès.
+- **Collection** : un animal est gagné à chaque séance terminée sans faute d'au moins 5 mots.
 
 ## Prérequis
 
@@ -34,7 +41,7 @@ En développement, `?voix=aucune` simule un appareil sans voix française : aver
 
 ## Structure
 
-- `src/domaine` : logique pédagogique en fonctions pures (vérification, trous, stades, séance du jour, récompenses, PIN), testée par Vitest
+- `src/domaine` : logique pédagogique en fonctions pures (vérification, trous, stades, composition des séances, collage, récompenses, PIN), testée par Vitest
 - `src/donnees` : base IndexedDB (Dexie), dépôt de données, sauvegarde, collection
 - `src/medias` : synthèse vocale, photos, enregistrement de la voix, sons
 - `src/composants` : clavier intégré, exercice, pavé PIN…
@@ -48,5 +55,7 @@ Le workflow `.github/workflows/deploiement.yml` construit et publie sur GitHub P
 Dans les réglages du dépôt GitHub, choisir **Pages → Source : GitHub Actions**. Sur le téléphone, ouvrir l'URL publiée dans Chrome puis « Installer l'application ».
 
 Une nouvelle version s'installe en arrière-plan et n'est utilisée qu'au lancement suivant de l'application.
+
+**Avant de pousser une mise à jour qui change le modèle de données** (comme le passage aux listes nommées), exporter une sauvegarde depuis l'application installée (espace parent → Sauvegarde). Les données existantes sont converties automatiquement au premier lancement de la nouvelle version, et une sauvegarde de l'ancien format reste importable.
 
 Les icônes provisoires sont générées par `node scripts/generer-icones.mjs`.

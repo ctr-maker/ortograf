@@ -1,14 +1,15 @@
-import type { DateJour } from '../domaine/dates';
+import { aujourdhui, type DateJour } from '../domaine/dates';
 import { appliquerReponse, reinitialiserProgression, type Reponse } from '../domaine/progression';
 import {
   ETOILES_PREMIER_COUP,
   ajouterEtoiles,
   attribuerBadges,
   debloquerElement,
+  meriteElementCollection,
   mettreAJourSerie,
   type Badge,
 } from '../domaine/recompenses';
-import { listeEntierementAcquise } from '../domaine/seance';
+import { uneListeAcquise } from '../domaine/seance';
 import {
   nouveauMot,
   recompensesInitiales,
@@ -19,8 +20,9 @@ import {
   type Profil,
   type Recompenses,
   type Seance,
+  type SourceSeance,
 } from '../domaine/types';
-import { validerMot, validerPhrase } from '../domaine/validation';
+import { validerMot, validerNomListe, validerPhrase } from '../domaine/validation';
 import { db as dbParDefaut, type OrtografDB } from './db';
 
 /** Accès aux données. Toutes les lectures et écritures liées à un enfant passent par son profil. */
@@ -78,16 +80,40 @@ export class Depot {
 
   // ---------- Listes et mots ----------
 
-  listeActive(profilId: number): Promise<Liste | undefined> {
-    return this.db.listes.where({ profilId, statut: 'active' }).first();
+  /** Toutes les listes du profil, masquées comprises, de la plus récente à la plus ancienne. */
+  async listesDuProfil(profilId: number): Promise<Liste[]> {
+    const listes = await this.db.listes.where('profilId').equals(profilId).toArray();
+    return listes.sort((a, b) => (a.creeLe !== b.creeLe ? (a.creeLe < b.creeLe ? 1 : -1) : b.id! - a.id!));
   }
 
-  /** Crée la liste de la semaine ; l'éventuelle liste active est archivée avec la progression de ses mots. */
-  async creerListe(profilId: number, debutSemaine: DateJour): Promise<number> {
+  obtenirListe(id: number): Promise<Liste | undefined> {
+    return this.db.listes.get(id);
+  }
+
+  /** Crée une liste nommée. Lève une erreur au message lisible si le nom est refusé. */
+  async creerListe(profilId: number, saisieNom: string, jour: DateJour = aujourdhui()): Promise<number> {
     return this.db.transaction('rw', this.db.listes, async () => {
-      await this.db.listes.where({ profilId, statut: 'active' }).modify({ statut: 'archivee' });
-      return (await this.db.listes.add({ profilId, debutSemaine, statut: 'active' })) as number;
+      const r = validerNomListe(saisieNom, (await this.listesDuProfil(profilId)).map((l) => l.nom));
+      if (!r.ok) throw new Error(r.message);
+      return (await this.db.listes.add({ profilId, nom: r.valeur, masquee: false, creeLe: jour })) as number;
     });
+  }
+
+  /** Renomme une liste, avec les règles de la création ; les mots et leur progression ne changent pas. */
+  async renommerListe(listeId: number, saisieNom: string): Promise<void> {
+    await this.db.transaction('rw', this.db.listes, async () => {
+      const liste = await this.db.listes.get(listeId);
+      if (!liste) throw new Error('Liste introuvable.');
+      const autres = (await this.listesDuProfil(liste.profilId)).filter((l) => l.id !== listeId);
+      const r = validerNomListe(saisieNom, autres.map((l) => l.nom));
+      if (!r.ok) throw new Error(r.message);
+      await this.db.listes.update(listeId, { nom: r.valeur });
+    });
+  }
+
+  /** Masque ou réaffiche une liste pour l'enfant. */
+  async definirMasquage(listeId: number, masquee: boolean): Promise<void> {
+    await this.db.listes.update(listeId, { masquee });
   }
 
   async motsDeListe(listeId: number): Promise<Mot[]> {
@@ -114,6 +140,29 @@ export class Depot {
     if (!r.ok) throw new Error(r.message);
     const ordre = existants.reduce((max, m) => Math.max(max, m.ordre), -1) + 1;
     return (await this.db.mots.add(nouveauMot(liste.profilId, listeId, r.valeur, ordre))) as number;
+  }
+
+  /**
+   * Ajoute plusieurs mots en une transaction, à la suite de la liste. Chaque mot est revalidé au moment
+   * de l'écriture : un mot devenu invalide ou déjà présent depuis l'aperçu est ignoré.
+   * Renvoie les identifiants des mots ajoutés.
+   */
+  async ajouterMots(listeId: number, saisies: readonly string[]): Promise<number[]> {
+    return this.db.transaction('rw', this.db.listes, this.db.mots, async () => {
+      const liste = await this.db.listes.get(listeId);
+      if (!liste) throw new Error('Liste introuvable.');
+      const existants = await this.motsDeListe(listeId);
+      const textes = existants.map((m) => m.texte);
+      let ordre = existants.reduce((max, m) => Math.max(max, m.ordre), -1) + 1;
+      const ids: number[] = [];
+      for (const saisie of saisies) {
+        const r = validerMot(saisie, textes);
+        if (!r.ok) continue;
+        textes.push(r.valeur);
+        ids.push((await this.db.mots.add(nouveauMot(liste.profilId, listeId, r.valeur, ordre++))) as number);
+      }
+      return ids;
+    });
   }
 
   /** Corrige l'orthographe d'un mot ; sa progression repart du premier stade. */
@@ -181,19 +230,44 @@ export class Depot {
 
   // ---------- Séances ----------
 
-  seanceDuJour(profilId: number, jour: DateJour): Promise<Seance | undefined> {
-    return this.db.seances.where({ profilId, date: jour }).first();
+  /** La séance en cours du profil, si elle date de ce jour ; une séance inachevée d'un autre jour n'est pas reprise. */
+  seanceEnCours(profilId: number, jour: DateJour): Promise<Seance | undefined> {
+    return this.db.seances.where({ profilId, date: jour }).filter((s) => s.etat === 'en-cours').first();
+  }
+
+  obtenirSeance(id: number): Promise<Seance | undefined> {
+    return this.db.seances.get(id);
+  }
+
+  /** Passe à l'état « abandonnée » toute séance en cours du profil ; les progrès des mots restent. */
+  async abandonnerSeanceEnCours(profilId: number): Promise<void> {
+    await this.db.seances.where('profilId').equals(profilId).filter((s) => s.etat === 'en-cours').modify({ etat: 'abandonnee' });
   }
 
   async derniereSeance(profilId: number): Promise<Seance | undefined> {
     const toutes = await this.db.seances.where('profilId').equals(profilId).toArray();
-    return toutes.sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    return toutes.sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : b.id! - a.id!))[0];
   }
 
-  async creerSeance(profilId: number, jour: DateJour, elements: ElementSeance[]): Promise<Seance> {
-    const s: Seance = { profilId, date: jour, elements, position: 0, terminee: false };
-    s.id = (await this.db.seances.add(s)) as number;
-    return s;
+  /** Démarre une séance ; la séance en cours du profil, s'il y en a une, est abandonnée dans la même transaction. */
+  async demarrerSeance(profilId: number, jour: DateJour, source: SourceSeance, elements: ElementSeance[]): Promise<Seance> {
+    return this.db.transaction('rw', this.db.seances, async () => {
+      await this.abandonnerSeanceEnCours(profilId);
+      // Copie en objets simples : la source peut venir de l'état réactif de navigation (proxy non clonable par IndexedDB).
+      const copie: SourceSeance = source.type === 'liste' ? { type: 'liste', listeId: source.listeId } : { type: 'hasard' };
+      const s: Seance = {
+        profilId,
+        date: jour,
+        source: copie,
+        elements: elements.map((e) => ({ ...e })),
+        position: 0,
+        fautes: 0,
+        repondus: 0,
+        etat: 'en-cours',
+      };
+      s.id = (await this.db.seances.add(s)) as number;
+      return s;
+    });
   }
 
   /**
@@ -223,7 +297,7 @@ export class Depot {
     const d = this.db;
     return d.transaction('rw', [d.seances, d.mots, d.recompenses, d.listes], async () => {
       const seance = await d.seances.get(seanceId);
-      if (!seance || seance.terminee) throw new Error('Séance introuvable ou déjà terminée.');
+      if (!seance || seance.etat !== 'en-cours') throw new Error('Séance introuvable ou déjà terminée.');
       const el = seance.elements[seance.position];
       const mot = await d.mots.get(el.motId);
       let motMaj: Mot | undefined;
@@ -237,22 +311,25 @@ export class Depot {
       if (reponse?.correcte) r = ajouterEtoiles(r, ETOILES_PREMIER_COUP);
 
       const position = seance.position + 1;
+      const repondus = seance.repondus + (reponse ? 1 : 0);
+      const fautes = seance.fautes + (reponse && !reponse.correcte ? 1 : 0);
       const terminee = position >= seance.elements.length;
       let elementDebloque: string | undefined;
       if (terminee) {
         r = mettreAJourSerie(r, jour);
-        const deblocage = debloquerElement(r, catalogue);
-        r = deblocage.recompenses;
-        elementDebloque = deblocage.element;
+        if (meriteElementCollection({ fautes, repondus })) {
+          const deblocage = debloquerElement(r, catalogue);
+          r = deblocage.recompenses;
+          elementDebloque = deblocage.element;
+        }
       }
 
-      const active = await d.listes.where({ profilId: seance.profilId, statut: 'active' }).first();
       const motsProfil = await d.mots.where('profilId').equals(seance.profilId).toArray();
-      const badges = attribuerBadges(r, { listeActiveAcquise: listeEntierementAcquise(motsProfil, active?.id) });
+      const badges = attribuerBadges(r, { uneListeAcquise: uneListeAcquise(motsProfil) });
       r = badges.recompenses;
 
       await d.recompenses.put(r);
-      await d.seances.update(seanceId, { position, terminee });
+      await d.seances.update(seanceId, { position, repondus, fautes, etat: terminee ? 'terminee' : 'en-cours' });
       return { mot: motMaj, recompenses: r, nouveauxBadges: badges.nouveaux, terminee, elementDebloque };
     });
   }
@@ -260,11 +337,10 @@ export class Depot {
   /** Ajoute des étoiles hors progression (recopie réussie, dictée pour le plaisir). */
   async gagnerEtoiles(profilId: number, n: number): Promise<{ recompenses: Recompenses; nouveauxBadges: Badge[] }> {
     const d = this.db;
-    return d.transaction('rw', [d.recompenses, d.mots, d.listes], async () => {
-      const active = await d.listes.where({ profilId, statut: 'active' }).first();
+    return d.transaction('rw', [d.recompenses, d.mots], async () => {
       const mots = await d.mots.where('profilId').equals(profilId).toArray();
       const b = attribuerBadges(ajouterEtoiles(await this.lireRecompenses(profilId), n), {
-        listeActiveAcquise: listeEntierementAcquise(mots, active?.id),
+        uneListeAcquise: uneListeAcquise(mots),
       });
       await d.recompenses.put(b.recompenses);
       return { recompenses: b.recompenses, nouveauxBadges: b.nouveaux };

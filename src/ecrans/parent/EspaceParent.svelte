@@ -53,7 +53,7 @@
             <span class="discret">{p.age} ans</span>
           </div>
           <div class="ligne">
-            <button type="button" class="principal" onclick={() => aller({ nom: 'liste', profilId: p.id! })}>Liste de mots</button>
+            <button type="button" class="principal" onclick={() => aller({ nom: 'listes', profilId: p.id! })}>Listes de mots</button>
             <button type="button" class="secondaire" onclick={() => aller({ nom: 'suivi', profilId: p.id! })}>Suivi</button>
             <button type="button" class="secondaire" onclick={() => aller({ nom: 'profil', profilId: p.id! })}>Modifier</button>
           </div>

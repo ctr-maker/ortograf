@@ -81,12 +81,13 @@ describe('stockage persistant (donnees-locales)', () => {
 describe('séance : mot retiré en cours de séance', () => {
   it('ignorerElement avance la séance et la termine si c’était le dernier', async () => {
     const id = await depot.creerProfil({ prenom: 'Léa', age: 8, avatar: '🦊', creeLe: '2026-12-14' });
-    const listeId = await depot.creerListe(id, '2026-12-14');
+    const listeId = await depot.creerListe(id, 'Liste 4', '2026-12-14');
     const motId = await depot.ajouterMot(listeId, 'verre');
-    const s = await depot.creerSeance(id, '2026-12-14', [{ motId, exercice: 'flash', revision: false }]);
+    const s = await depot.demarrerSeance(id, '2026-12-14', { type: 'liste', listeId }, [{ motId, exercice: 'flash', revision: false }]);
     await depot.retirerMot(motId);
     const r = await depot.ignorerElement(s.id!, '2026-12-14', ['a']);
     expect(r.terminee).toBe(true);
-    expect(r.elementDebloque).toBe('a');
+    // Aucune réponse donnée : pas d'élément de collection.
+    expect(r.elementDebloque).toBeUndefined();
   });
 });

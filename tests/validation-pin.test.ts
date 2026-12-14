@@ -10,7 +10,7 @@ import {
   secondesRestantes,
   verifierPin,
 } from '../src/domaine/pin';
-import { validerMot, validerPhrase, validerProfil } from '../src/domaine/validation';
+import { analyserCollage, validerMot, validerNomListe, validerPhrase, validerProfil } from '../src/domaine/validation';
 
 describe('validerMot (listes-de-mots)', () => {
   it("mot valide : « aujourd'hui » est accepté", () => {
@@ -19,14 +19,18 @@ describe('validerMot (listes-de-mots)', () => {
   it('accepte les accents du clavier et œ', () => {
     for (const m of ['élève', 'maïs', 'garçon', 'cœur', 'peut-être', 'âne', 'noël']) expect(validerMot(m).ok).toBe(true);
   });
-  it('caractère interdit : chiffre, espace, majuscule, avec le caractère en cause', () => {
+  it('caractère interdit : chiffre, espace, avec le caractère en cause', () => {
     const chiffre = validerMot('mot2');
     const espace = validerMot('pomme de');
-    const majuscule = validerMot('Paris');
-    expect(chiffre.ok || espace.ok || majuscule.ok).toBe(false);
+    expect(chiffre.ok || espace.ok).toBe(false);
     if (!chiffre.ok) expect(chiffre.message).toContain('« 2 »');
-    if (!espace.ok) expect(espace.message).toContain('un espace');
-    if (!majuscule.ok) expect(majuscule.message).toContain('« P »');
+    if (!espace.ok) expect(espace.message).toContain('espace');
+  });
+
+  it('les majuscules sont mises en minuscules', () => {
+    expect(validerMot('Oiseau')).toEqual({ ok: true, valeur: 'oiseau' });
+    expect(validerMot('ÉLÈVE')).toEqual({ ok: true, valeur: 'élève' });
+    expect(validerMot('Verre', ['verre']).ok).toBe(false);
   });
   it('doublon : refusé', () => {
     expect(validerMot('verre', ['verre']).ok).toBe(false);
@@ -37,10 +41,9 @@ describe('validerMot (listes-de-mots)', () => {
     expect(validerMot('a'.repeat(30)).ok).toBe(true);
     expect(validerMot('a'.repeat(31)).ok).toBe(false);
   });
-  it('20 mots au plus par liste', () => {
-    const vingt = Array.from({ length: 20 }, (_, i) => 'm' + 'abcdefghijklmnopqrst'[i]);
-    expect(validerMot('nouveau', vingt).ok).toBe(false);
-    expect(validerMot('nouveau', vingt.slice(1)).ok).toBe(true);
+  it('pas de limite du nombre de mots par liste', () => {
+    const existants = Array.from({ length: 34 }, (_, i) => 'mot' + 'abcdefghijklmnopqrstuvwxyzéèêàùçîô'[i]);
+    expect(validerMot('nouveau', existants).ok).toBe(true);
   });
   it('apostrophe typographique convertie', () => {
     expect(validerMot('aujourd’hui')).toEqual({ ok: true, valeur: "aujourd'hui" });
