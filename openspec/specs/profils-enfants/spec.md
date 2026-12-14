@@ -33,7 +33,7 @@ L'écran d'accueil SHALL afficher les profils existants sous forme d'avatars et 
 
 #### Scenario: Choix du profil
 - **WHEN** l'enfant touche son avatar sur l'écran d'accueil
-- **THEN** son espace s'ouvre avec sa séance du jour, ses étoiles et sa collection
+- **THEN** son espace s'ouvre avec les listes qu'il peut travailler, la séance en cours à reprendre s'il y en a une, ses étoiles et sa collection
 
 #### Scenario: Aucun profil
 - **WHEN** aucun profil n'existe
