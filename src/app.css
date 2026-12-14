@@ -128,3 +128,145 @@ button.lien {
   min-height: 44px;
   align-self: center;
 }
+
+/*
+ * Thème de l'espace enfant (décision 6 du design listes-reussies-groupes-de-mots-theme) : les écrans
+ * enfant posent la classe .theme-enfant et data-theme ; les couleurs passent par ces variables.
+ * « classique » reprend l'apparence d'origine.
+ */
+.theme-enfant {
+  --fond: #f6f3ea;
+  --carte: #fff;
+  --texte: #1d2433;
+  --texte-doux: #4a5368;
+  --texte-pale: #9aa3b5;
+  --neutre: #e3e8f2;
+  --accent: #3b6fd8;
+  --accent-ombre: #234a9c;
+  --entete: #3b6fd8;
+  --succes: #2f9e5a;
+  --succes-ombre: #1e6b3c;
+  --succes-texte: #2f7d4a;
+  --succes-inactif: #9fb8a8;
+  --etoile: #b57b00;
+  --carte-ombre: #c9d1e0;
+  --acquise-fond: #eef8f0;
+  --reussie-fond: #fff6d8;
+  --reussie-bord: #e2b93b;
+  --reussie-ombre: #c99a1c;
+  --hasard-fond: #fff4d6;
+  --hasard-ombre: #e6c66a;
+  --clavier-fond: #dfe4ee;
+  --touche-ombre: #aab3c5;
+  --touche-accent: #fff6dc;
+  --touche-accent-ombre: #d9c58c;
+  --touche-accent-actif: #ffe39a;
+  --touche-effacer: #cfd6e4;
+  --trou: #e08a1e;
+  --trou-courant: #fff1d6;
+  --rayon-carte: 20px;
+  --liste-fond: #fff;
+  background: var(--fond);
+  color: var(--texte);
+}
+.theme-enfant button.principal {
+  background: var(--accent);
+}
+.theme-enfant button.secondaire {
+  background: var(--neutre);
+  color: var(--texte);
+}
+
+/* Thème « Girly » : tons pastel rose et lilas, cartes plus arrondies, petits décors, confettis. */
+.theme-enfant[data-theme='girly'] {
+  --fond: #fff0f6;
+  --carte: #fff;
+  --texte: #4a2140;
+  --texte-doux: #8a5a7e;
+  --texte-pale: #c9a7bd;
+  --neutre: #fbe0ee;
+  --accent: #e0569b;
+  --accent-ombre: #a8316f;
+  --entete: linear-gradient(90deg, #e0569b, #b48ae6);
+  --succes: #3fbf9a;
+  --succes-ombre: #2a8a6e;
+  --succes-texte: #23866a;
+  --succes-inactif: #b6dfd3;
+  --etoile: #d48a00;
+  --carte-ombre: #e9c3dc;
+  --liste-fond: #f3eaff;
+  --acquise-fond: #eafaf3;
+  --reussie-fond: #e3faf1;
+  --reussie-bord: #6fd3b0;
+  --reussie-ombre: #3fae8a;
+  --hasard-fond: #ffe6f2;
+  --hasard-ombre: #f0a9cd;
+  --clavier-fond: #f8dfee;
+  --touche-ombre: #e0b3cf;
+  --touche-accent: #f3e8ff;
+  --touche-accent-ombre: #c9b0ec;
+  --touche-accent-actif: #dcc5ff;
+  --touche-effacer: #f1c9df;
+  --trou: #e0569b;
+  --trou-courant: #ffe3f1;
+  --rayon-carte: 28px;
+  background-image: radial-gradient(#ffd3e8 1.6px, transparent 1.7px);
+  background-size: 24px 24px;
+}
+.theme-enfant.enfant[data-theme='girly'] > .haut::after {
+  content: '♡ ✿ ✦';
+  margin-left: auto;
+  color: #e0569b;
+  font-size: 1.3rem;
+  letter-spacing: 0.3em;
+}
+.theme-enfant[data-theme='girly'] .titre-fin::after {
+  content: ' ♡';
+  color: #e0569b;
+}
+
+.confettis {
+  display: none;
+}
+.theme-enfant[data-theme='girly'] .confettis {
+  display: block;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 5;
+}
+.confettis span {
+  position: absolute;
+  top: -24px;
+  left: var(--x);
+  width: 10px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--c);
+  color: var(--c);
+  font-size: 1.4rem;
+  line-height: 1;
+  transform: rotate(var(--r));
+  animation: tombe var(--duree) ease-in var(--delai) 2 both;
+}
+.confettis span:not(:empty) {
+  background: none;
+  width: auto;
+  height: auto;
+}
+@keyframes tombe {
+  to {
+    transform: translateY(105vh) rotate(calc(var(--r) + 540deg));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confettis span {
+    animation: none;
+    display: none;
+  }
+}
+/* Sur un écran plus large que la colonne de l'application, les marges prennent aussi le fond du thème. */
+html:has(.theme-enfant[data-theme='girly']) {
+  background: #fff0f6;
+}

@@ -41,6 +41,18 @@
   // svelte-ignore state_referenced_locally
   const trous = exercice === 'trous' ? choisirTrous(mot.texte, mot.lettresRatees) : [];
   let remplissage = $state<string[]>(trous.map(() => ''));
+  /** Positions des lettres, groupées par mot, pour garder les mots d'un groupe de mots ensemble à l'affichage. */
+  const motsDuGroupe = lettres.reduce<number[][]>(
+    (acc, c, i) => {
+      if (c === ' ') acc.push([]);
+      else acc[acc.length - 1].push(i);
+      return acc;
+    },
+    [[]],
+  );
+  /** Texte long (groupe de mots) : affiché plus petit. */
+  // svelte-ignore state_referenced_locally
+  const long = [...mot.texte].length > 15;
   const trousRemplis = $derived(remplissage.every((c) => c !== ''));
 
   let minuterie: ReturnType<typeof setTimeout> | undefined;
@@ -66,6 +78,8 @@
 
   function touche(c: string) {
     if (phase === 'question' && exercice === 'trous') {
+      // Aucun trou n'est un espace : la barre d'espace n'a pas d'effet ici.
+      if (c === ' ') return;
       const i = remplissage.findIndex((x) => x === '');
       if (i >= 0) remplissage[i] = c;
       return;
@@ -155,32 +169,37 @@
     {/if}
 
     {#if phase === 'flash'}
-      <p class="mot-modele flash">{mot.texte}</p>
+      <p class="mot-modele flash" class:long>{mot.texte}</p>
     {:else if phase === 'question'}
       {#if exercice === 'dictee'}
         <button type="button" class="haut-parleur" onclick={ecouter} aria-label="Réécouter le mot">🔊</button>
       {/if}
       {#if exercice === 'trous'}
-        <p class="zone trous" aria-label="Mot à compléter">
-          {#each lettres as c, i (i)}
-            {@const k = trous.indexOf(i)}
-            {#if k >= 0}
-              <span class="trou" class:courant={remplissage.findIndex((x) => x === '') === k}>{remplissage[k] || ' '}</span>
-            {:else}
-              <span>{c}</span>
-            {/if}
+        <p class="zone trous" class:long aria-label="Mot à compléter">
+          {#each motsDuGroupe as positions, m (m)}
+            {#if m > 0}<span class="espace" aria-label="espace"></span>{/if}
+            <span class="mot-trous">
+              {#each positions as i (i)}
+                {@const k = trous.indexOf(i)}
+                {#if k >= 0}
+                  <span class="trou" class:courant={remplissage.findIndex((x) => x === '') === k}>{remplissage[k] || ' '}</span>
+                {:else}
+                  <span>{lettres[i]}</span>
+                {/if}
+              {/each}
+            </span>
           {/each}
         </p>
       {:else}
-        <p class="zone" aria-label="Ta réponse">{saisie}<span class="curseur"></span></p>
+        <p class="zone" class:long aria-label="Ta réponse">{saisie}<span class="curseur"></span></p>
       {/if}
     {:else if phase === 'correction'}
-      <p class="mot-modele">{mot.texte}</p>
-      <p class="zone" class:secousse aria-label="Ta recopie">{saisie}<span class="curseur"></span></p>
+      <p class="mot-modele" class:long>{mot.texte}</p>
+      <p class="zone" class:long class:secousse aria-label="Ta recopie">{saisie}<span class="curseur"></span></p>
     {:else}
       <div class="bravo">
         <p class="coche">✓</p>
-        <p class="mot-modele petit">{mot.texte}</p>
+        <p class="mot-modele petit" class:long>{mot.texte}</p>
         <p class="etoiles">+{phase === 'succes' ? ETOILES_PREMIER_COUP : ETOILES_RECOPIE} ⭐</p>
         <button type="button" class="principal grand" onclick={onSuivant}>Suivant →</button>
       </div>
@@ -212,7 +231,7 @@
   .consigne {
     margin: 0;
     font-size: 1.2rem;
-    color: #4a5368;
+    color: var(--texte-doux);
     text-align: center;
   }
   :global(.photo) {
@@ -226,7 +245,7 @@
     margin: 0;
     font-size: clamp(2.2rem, 11vw, 3.4rem);
     font-weight: 700;
-    color: #1d2433;
+    color: var(--texte);
     letter-spacing: 0.04em;
     text-align: center;
     word-break: break-word;
@@ -237,38 +256,59 @@
   .mot-modele.petit {
     font-size: 2rem;
   }
+  .mot-modele.long {
+    font-size: clamp(1.6rem, 7vw, 2.4rem);
+    letter-spacing: 0.02em;
+  }
+  .mot-modele.petit.long {
+    font-size: 1.5rem;
+  }
   .zone {
     margin: 0;
     min-width: 70%;
     min-height: 3.4rem;
     padding: 6px 12px;
-    border-bottom: 3px solid #3b6fd8;
+    border-bottom: 3px solid var(--accent);
     font-size: clamp(2rem, 10vw, 3rem);
     text-align: center;
     letter-spacing: 0.04em;
-    word-break: break-word;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .zone.long {
+    font-size: clamp(1.5rem, 7vw, 2.2rem);
   }
   .zone.trous {
     border-bottom: none;
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
+    align-items: flex-end;
+    row-gap: 6px;
+  }
+  .mot-trous {
+    display: inline-flex;
     gap: 2px;
+  }
+  .espace {
+    display: inline-block;
+    width: 0.7em;
   }
   .trou {
     display: inline-block;
     min-width: 1.1ch;
-    border-bottom: 4px solid #e08a1e;
-    color: #3b6fd8;
+    border-bottom: 4px solid var(--trou);
+    color: var(--accent);
   }
   .trou.courant {
-    background: #fff1d6;
+    background: var(--trou-courant);
   }
   .curseur {
     display: inline-block;
     width: 3px;
     height: 1em;
     margin-left: 2px;
-    background: #3b6fd8;
+    background: var(--accent);
     vertical-align: -0.1em;
     animation: clignote 1s steps(1) infinite;
   }
@@ -277,14 +317,14 @@
     height: 88px;
     border-radius: 50%;
     border: none;
-    background: #3b6fd8;
+    background: var(--accent);
     color: #fff;
     font-size: 2.4rem;
-    box-shadow: 0 4px 0 #234a9c;
+    box-shadow: 0 4px 0 var(--accent-ombre);
   }
   .haut-parleur:active {
     transform: translateY(3px);
-    box-shadow: 0 1px 0 #234a9c;
+    box-shadow: 0 1px 0 var(--accent-ombre);
   }
   .bravo {
     display: flex;
@@ -298,7 +338,7 @@
     width: 110px;
     height: 110px;
     border-radius: 50%;
-    background: #2f9e5a;
+    background: var(--succes);
     color: #fff;
     font-size: 4rem;
     display: grid;
@@ -309,7 +349,7 @@
     margin: 0;
     font-size: 1.6rem;
     font-weight: 700;
-    color: #b57b00;
+    color: var(--etoile);
   }
   .secousse {
     animation: secousse 400ms;

@@ -37,11 +37,16 @@ describe('analyserCollage (listes-de-mots)', () => {
   });
 
   it('refuse un morceau invalide avec sa raison, sans bloquer les autres', () => {
-    const r = analyserCollage('chat, pomme de terre, liste2, maison');
+    const r = analyserCollage('chat, liste2, il fait beau., maison');
     expect(r.acceptes).toEqual(['chat', 'maison']);
-    expect(r.refuses.map((x) => x.saisie)).toEqual(['pomme de terre', 'liste2']);
-    expect(r.refuses[0].message).toContain('espace');
-    expect(r.refuses[1].message).toContain('« 2 »');
+    expect(r.refuses.map((x) => x.saisie)).toEqual(['liste2', 'il fait beau.']);
+    expect(r.refuses[0].message).toContain('« 2 »');
+    expect(r.refuses[1].message).toContain('« . »');
+  });
+
+  it('groupes de mots : espaces intérieurs gardés', () => {
+    const r = analyserCollage('chat, pomme de terre,  Il  fait beau ');
+    expect(r.acceptes).toEqual(['chat', 'pomme de terre', 'il fait beau']);
   });
 
   it('signale les mots déjà dans la liste et les doublons du collage, une seule fois', () => {

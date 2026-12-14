@@ -7,8 +7,9 @@ export function nombreDeTrous(nbLettres: number): number {
   return 3;
 }
 
+/** Seules les lettres sont masquables : jamais une apostrophe, un trait d'union ou un espace. */
 function estLettre(c: string): boolean {
-  return c !== "'" && c !== '-';
+  return c !== "'" && c !== '-' && c !== ' ';
 }
 
 /**

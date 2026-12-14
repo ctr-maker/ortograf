@@ -19,12 +19,20 @@ describe('validerMot (listes-de-mots)', () => {
   it('accepte les accents du clavier et œ', () => {
     for (const m of ['élève', 'maïs', 'garçon', 'cœur', 'peut-être', 'âne', 'noël']) expect(validerMot(m).ok).toBe(true);
   });
-  it('caractère interdit : chiffre, espace, avec le caractère en cause', () => {
+  it('caractère interdit : chiffre ou ponctuation, avec le caractère en cause', () => {
     const chiffre = validerMot('mot2');
-    const espace = validerMot('pomme de');
-    expect(chiffre.ok || espace.ok).toBe(false);
+    const point = validerMot('il fait beau.');
+    expect(chiffre.ok).toBe(false);
+    expect(point.ok).toBe(false);
     if (!chiffre.ok) expect(chiffre.message).toContain('« 2 »');
-    if (!espace.ok) expect(espace.message).toContain('espace');
+    if (!point.ok) expect(point.message).toContain('« . »');
+  });
+  it('groupe de mots : « pomme de terre » est accepté', () => {
+    expect(validerMot('pomme de terre')).toEqual({ ok: true, valeur: 'pomme de terre' });
+  });
+  it('espaces en trop : retirés au début et à la fin, réduits à un entre les mots', () => {
+    expect(validerMot('  il  fait beau  ')).toEqual({ ok: true, valeur: 'il fait beau' });
+    expect(validerMot('Pomme  de terre', ['pomme de terre']).ok).toBe(false);
   });
 
   it('les majuscules sont mises en minuscules', () => {
@@ -35,11 +43,14 @@ describe('validerMot (listes-de-mots)', () => {
   it('doublon : refusé', () => {
     expect(validerMot('verre', ['verre']).ok).toBe(false);
   });
-  it('longueur : 1 à 30 caractères', () => {
+  it('longueur : 1 à 60 caractères, espaces compris', () => {
     expect(validerMot('').ok).toBe(false);
+    expect(validerMot('   ').ok).toBe(false);
     expect(validerMot('a').ok).toBe(true);
-    expect(validerMot('a'.repeat(30)).ok).toBe(true);
-    expect(validerMot('a'.repeat(31)).ok).toBe(false);
+    expect(validerMot('a'.repeat(60)).ok).toBe(true);
+    const long = validerMot('il fait beau ' + 'a'.repeat(48));
+    expect(long.ok).toBe(false);
+    if (!long.ok) expect(long.message).toContain('60');
   });
   it('pas de limite du nombre de mots par liste', () => {
     const existants = Array.from({ length: 34 }, (_, i) => 'mot' + 'abcdefghijklmnopqrstuvwxyzéèêàùçîô'[i]);

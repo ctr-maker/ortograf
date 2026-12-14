@@ -3,11 +3,10 @@ import { ajouterJours } from '../src/domaine/dates';
 import {
   ETOILES_PREMIER_COUP,
   ETOILES_RECOPIE,
-  MOTS_MIN_POUR_COLLECTION,
   ajouterEtoiles,
   attribuerBadges,
   debloquerElement,
-  meriteElementCollection,
+  listeReussieParSeance,
   mettreAJourSerie,
   serieCourante,
 } from '../src/domaine/recompenses';
@@ -95,12 +94,42 @@ describe('collection', () => {
   });
 });
 
-describe('meriteElementCollection (recompenses)', () => {
-  it('sans faute et au moins 5 réponses', () => {
-    expect(meriteElementCollection({ fautes: 0, repondus: 5 })).toBe(true);
-    expect(meriteElementCollection({ fautes: 0, repondus: 12 })).toBe(true);
-    expect(meriteElementCollection({ fautes: 1, repondus: 10 })).toBe(false);
-    expect(meriteElementCollection({ fautes: 0, repondus: 4 })).toBe(false);
-    expect(MOTS_MIN_POUR_COLLECTION).toBe(5);
+describe('listeReussieParSeance (recompenses)', () => {
+  const mots = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const el = (motId: number) => ({ motId, exercice: 'dictee' as const, revision: false });
+  const seance = {
+    source: { type: 'liste' as const, listeId: 7 },
+    elements: [el(3), el(1), el(2)],
+    etat: 'terminee' as const,
+    fautes: 0,
+    repondus: 3,
+  };
+
+  it('séance sans faute sur toute la liste', () => {
+    expect(listeReussieParSeance(seance, 7, mots)).toBe(true);
+  });
+
+  it('séance avec une faute', () => {
+    expect(listeReussieParSeance({ ...seance, fautes: 1 }, 7, mots)).toBe(false);
+  });
+
+  it('séance où un mot a été passé', () => {
+    expect(listeReussieParSeance({ ...seance, repondus: 2 }, 7, mots)).toBe(false);
+  });
+
+  it('séance qui ne couvre pas un mot ajouté depuis', () => {
+    expect(listeReussieParSeance(seance, 7, [...mots, { id: 4 }])).toBe(false);
+  });
+
+  it('séance non terminée', () => {
+    expect(listeReussieParSeance({ ...seance, etat: 'abandonnee' }, 7, mots)).toBe(false);
+  });
+
+  it('séance d\'une autre liste', () => {
+    expect(listeReussieParSeance(seance, 8, mots)).toBe(false);
+  });
+
+  it('séance « Au hasard »', () => {
+    expect(listeReussieParSeance({ ...seance, source: { type: 'hasard' } }, 7, mots)).toBe(false);
   });
 });

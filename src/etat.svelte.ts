@@ -1,8 +1,8 @@
 /** État global de navigation, sans routeur (décision 12). Le bouton retour d'Android passe par l'historique. */
 import type { SourceSeance } from './domaine/types';
 
-/** Comment une séance commence : nouvelle séance d'une source, reprise de la séance en cours, ou dictée pour le plaisir d'une liste. */
-export type Demarrage = { source: SourceSeance } | { reprise: true } | { plaisir: number };
+/** Comment une séance commence : nouvelle séance d'une source, ou reprise de la séance en cours. */
+export type Demarrage = { source: SourceSeance } | { reprise: true };
 
 export type Ecran =
   | { nom: 'chargement' }

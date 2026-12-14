@@ -1,12 +1,13 @@
-import { normaliser } from './verification';
+import { nettoyerEspaces, normaliser } from './verification';
 
-export const LONGUEUR_MAX_MOT = 30;
+export const LONGUEUR_MAX_MOT = 60;
 export const LONGUEUR_MAX_PHRASE = 120;
 export const LONGUEUR_MAX_NOM_LISTE = 40;
 
 /**
- * Lettres que l'enfant peut taper sur le clavier intégré : a–z, la rangée d'accents,
- * les accents supplémentaires, et œ (cœur, sœur…).
+ * Caractères que l'enfant peut taper sur le clavier intégré : a–z, la rangée d'accents,
+ * les accents supplémentaires, œ (cœur, sœur…), l'apostrophe, le trait d'union et l'espace
+ * qui sépare les mots d'un groupe de mots.
  */
 export const LETTRES_AUTORISEES = new Set([
   ...'abcdefghijklmnopqrstuvwxyz',
@@ -14,6 +15,7 @@ export const LETTRES_AUTORISEES = new Set([
   ...'âûëïœ',
   "'",
   '-',
+  ' ',
 ]);
 
 export type Resultat = { ok: true; valeur: string } | { ok: false; message: string };
@@ -24,22 +26,25 @@ function decrireCaractere(c: string): string {
   return `le caractère « ${c} »`;
 }
 
-/** Valide un mot saisi par le parent (spec listes-de-mots). Les majuscules sont mises en minuscules. */
+/**
+ * Valide un mot ou un groupe de mots saisi par le parent (spec listes-de-mots). Les majuscules sont
+ * mises en minuscules, les espaces au début et à la fin retirés, les espaces consécutifs réduits à un.
+ */
 export function validerMot(saisie: string, motsExistants: readonly string[] = []): Resultat {
-  const mot = normaliser(saisie).trim().toLocaleLowerCase('fr');
+  const mot = nettoyerEspaces(normaliser(saisie)).toLocaleLowerCase('fr');
   if (mot.length === 0) return { ok: false, message: 'Saisissez un mot.' };
   for (const c of mot) {
     if (!LETTRES_AUTORISEES.has(c)) {
       return {
         ok: false,
-        message: `Le mot contient ${decrireCaractere(c)}. Seules les lettres minuscules (accents compris), l'apostrophe et le trait d'union sont acceptés.`,
+        message: `Le mot contient ${decrireCaractere(c)}. Seules les lettres minuscules (accents compris), l'apostrophe, le trait d'union et l'espace entre les mots sont acceptés.`,
       };
     }
   }
   if ([...mot].length > LONGUEUR_MAX_MOT) {
-    return { ok: false, message: `Un mot fait au plus ${LONGUEUR_MAX_MOT} caractères.` };
+    return { ok: false, message: `Un mot ou groupe de mots fait au plus ${LONGUEUR_MAX_MOT} caractères.` };
   }
-  if (motsExistants.map(normaliser).includes(mot)) {
+  if (motsExistants.map((m) => nettoyerEspaces(normaliser(m))).includes(mot)) {
     return { ok: false, message: `« ${mot} » est déjà dans la liste.` };
   }
   return { ok: true, valeur: mot };

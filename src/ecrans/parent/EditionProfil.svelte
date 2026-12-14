@@ -6,6 +6,7 @@
   import { aujourdhui } from '../../domaine/dates';
   import { validerProfil } from '../../domaine/validation';
   import { AVATARS } from '../../donnees/avatars';
+  import type { Theme } from '../../domaine/types';
   import { depot } from '../../donnees/depot';
   import { retour } from '../../etat.svelte';
 
@@ -17,20 +18,28 @@
   let prenom = $state('');
   let age = $state(7);
   let avatar = $state(AVATARS[0]);
+  let theme = $state<Theme>('classique');
+  const THEMES: { id: Theme; nom: string; apercu: string[] }[] = [
+    { id: 'classique', nom: 'Classique', apercu: ['#f6f3ea', '#3b6fd8', '#2f9e5a'] },
+    { id: 'girly', nom: 'Girly', apercu: ['#fff0f6', '#e0569b', '#b48ae6'] },
+  ];
   let erreurs = $state<{ prenom?: string; age?: string }>({});
   let confirmerSuppression = $state(false);
 
   onMount(async () => {
     if (profilId === undefined) return;
     const p = await depot.obtenirProfil(profilId);
-    if (p) ({ prenom, age, avatar } = p);
+    if (p) {
+      ({ prenom, age, avatar } = p);
+      theme = p.theme ?? 'classique';
+    }
   });
 
   async function enregistrer(ev: SubmitEvent) {
     ev.preventDefault();
     erreurs = validerProfil(prenom, Number(age));
     if (erreurs.prenom || erreurs.age) return;
-    const champs = { prenom: prenom.trim(), age: Number(age), avatar };
+    const champs = { prenom: prenom.trim(), age: Number(age), avatar, theme };
     if (profilId === undefined) await depot.creerProfil({ ...champs, creeLe: aujourdhui() });
     else await depot.modifierProfil(profilId, champs);
     retour();
@@ -83,6 +92,27 @@
         {/each}
       </div>
     </div>
+    <div>
+      <span class="label">Thème de l’espace enfant</span>
+      <div class="themes" role="radiogroup" aria-label="Thème de l’espace enfant">
+        {#each THEMES as t (t.id)}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={theme === t.id}
+            class="theme"
+            class:choisi={theme === t.id}
+            data-theme-choix={t.id}
+            onclick={() => (theme = t.id)}
+          >
+            <span class="pastilles" aria-hidden="true">
+              {#each t.apercu as c (c)}<span style="background: {c}"></span>{/each}
+            </span>
+            {t.nom}
+          </button>
+        {/each}
+      </div>
+    </div>
     <button type="submit" class="principal">Enregistrer</button>
     {#if profilId !== undefined}
       <button type="button" class="danger" onclick={() => (confirmerSuppression = true)}>Supprimer ce profil</button>
@@ -121,6 +151,36 @@
     border-radius: 12px;
     border: 3px solid transparent;
     background: #fff;
+  }
+  .themes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .theme {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-height: 72px;
+    border-radius: 12px;
+    border: 3px solid transparent;
+    background: #fff;
+    font-weight: 600;
+  }
+  .theme.choisi {
+    border-color: #3b6fd8;
+    background: #e6eefc;
+  }
+  .pastilles {
+    display: flex;
+    gap: 4px;
+  }
+  .pastilles span {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.12);
   }
   .avatar.choisi {
     border-color: #3b6fd8;

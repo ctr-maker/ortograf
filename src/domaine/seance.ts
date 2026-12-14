@@ -12,20 +12,14 @@ export interface EntreeComposition {
   audioDisponible: (mot: Mot) => boolean;
 }
 
-/** Les mots jamais travaillés passent d'abord, puis ceux travaillés il y a le plus longtemps. */
-function parAnciennete(a: Mot, b: Mot): number {
-  const da = a.derniereFois ?? '';
-  const db = b.derniereFois ?? '';
-  if (da !== db) return da < db ? -1 : 1;
-  return a.ordre - b.ordre;
-}
-
-function element(mot: Mot, revision: boolean, audio: boolean): ElementSeance | null {
+/**
+ * Élément de séance pour un mot, avec l'exercice de son stade. Sans audio, un mot au stade dictée
+ * est travaillé en mot à trous ; un mot acquis aussi si `acquisSansAudio` vaut 'trous', sinon il est écarté.
+ */
+function element(mot: Mot, revision: boolean, audio: boolean, acquisSansAudio: 'trous' | 'ecarte' = 'ecarte'): ElementSeance | null {
   let exercice = exercicePourStade(mot.stade);
   if (exercice === 'dictee' && !audio) {
-    // Un mot acquis sans audio n'a pas de révision possible en dictée.
-    if (mot.stade === 'acquis') return null;
-    // Sans audio, un mot au stade dictée est travaillé en mot à trous.
+    if (mot.stade === 'acquis' && acquisSansAudio === 'ecarte') return null;
     exercice = 'trous';
   }
   return { motId: mot.id!, exercice, revision };
@@ -49,14 +43,18 @@ function remplir(groupes: { mots: Mot[]; revision: boolean }[], audioDisponible:
 }
 
 /**
- * Séance d'une liste : au plus 10 mots de la liste, non acquis et pas encore travaillés ce jour,
- * les jamais travaillés d'abord puis les plus anciens. Liste vide si rien n'est à travailler.
+ * Séance d'une liste : tous les mots de la liste, une fois chacun, dans un ordre mélangé, quels que
+ * soient leur stade et le moment où ils ont été travaillés (décision 3). Un mot acquis sans audio
+ * est proposé en mot à trous pour que la liste soit complète.
  */
-export function composerSeanceListe({ mots, listeId, jour, audioDisponible }: EntreeComposition & { listeId: number }): ElementSeance[] {
-  const aTravailler = mots
-    .filter((m) => m.listeId === listeId && m.stade !== 'acquis' && m.derniereFois !== jour)
-    .sort(parAnciennete);
-  return remplir([{ mots: aTravailler, revision: false }], audioDisponible);
+export function composerSeanceListe({
+  mots,
+  listeId,
+  audioDisponible,
+  hasard,
+}: Omit<EntreeComposition, 'jour'> & { listeId: number; hasard: () => number }): ElementSeance[] {
+  const liste = mots.filter((m) => m.listeId === listeId).sort((a, b) => a.ordre - b.ordre);
+  return melanger(liste, hasard).map((m) => element(m, m.stade === 'acquis', audioDisponible(m), 'trous')!);
 }
 
 /** Mélange de Fisher-Yates ; `hasard` renvoie un nombre dans [0, 1[. */
@@ -104,10 +102,3 @@ export function uneListeAcquise(mots: Mot[]): boolean {
   return [...listes].some((id) => listeEntierementAcquise(mots, id));
 }
 
-/** Dictée « pour le plaisir » de toute une liste (mots sans audio en mot à trous). */
-export function composerSeancePlaisir(mots: Mot[], listeId: number, audioDisponible: (mot: Mot) => boolean): ElementSeance[] {
-  return mots
-    .filter((m) => m.listeId === listeId)
-    .sort((a, b) => a.ordre - b.ordre)
-    .map((m) => ({ motId: m.id!, exercice: audioDisponible(m) ? 'dictee' : 'trous', revision: false }));
-}

@@ -1,17 +1,17 @@
 <script lang="ts">
   /**
    * Déroulement d'une séance (d'une liste, « Au hasard », ou reprise) : enchaînement des mots,
-   * enregistrement de chaque réponse, fin de séance avec récompenses. En dictée « pour le plaisir »,
-   * seules les étoiles sont gagnées (pas de progression ni d'élément de collection).
+   * enregistrement de chaque réponse, fin de séance avec récompenses. Une séance de liste reprend
+   * toute la liste ; sa première réussite sans faute rapporte un animal.
    */
   import { onMount } from 'svelte';
   import ExerciceMot from '../../composants/ExerciceMot.svelte';
   import { aujourdhui } from '../../domaine/dates';
-  import { ETOILES_PREMIER_COUP, ETOILES_RECOPIE, MOTS_MIN_POUR_COLLECTION, serieCourante, type Badge } from '../../domaine/recompenses';
-  import { composerSeanceHasard, composerSeanceListe, composerSeancePlaisir, listeEntierementAcquise } from '../../domaine/seance';
-  import type { ElementSeance, Mot, Recompenses } from '../../domaine/types';
+  import { ETOILES_PREMIER_COUP, ETOILES_RECOPIE, serieCourante, type Badge } from '../../domaine/recompenses';
+  import { composerSeanceHasard, composerSeanceListe } from '../../domaine/seance';
+  import type { ElementSeance, Mot, Recompenses, SourceSeance, Theme } from '../../domaine/types';
   import { elementCollection, IDS_COLLECTION, type ElementCollection } from '../../donnees/collection';
-  import { depot } from '../../donnees/depot';
+  import { depot, type ResultatReponse } from '../../donnees/depot';
   import { sonRecompense } from '../../medias/sons';
   import { etat, reecrireHistorique, retour, voixDetectee, type Demarrage } from '../../etat.svelte';
   import { audioDisponible } from './audio';
@@ -21,9 +21,6 @@
     demarrage: Demarrage;
   }
   let { profilId, demarrage }: Props = $props();
-
-  /** Pourquoi il n'y a rien à travailler : la dictée pour le plaisir de la liste est alors proposée. */
-  type Vide = { raison: 'tout-acquis' | 'deja-fait'; listeId: number } | { raison: 'rien' };
 
   interface Courant {
     index: number;
@@ -37,71 +34,60 @@
   let elements = $state<ElementSeance[]>([]);
   let courant = $state<Courant | null>(null);
   let fini = $state(false);
-  let vide = $state<Vide | null>(null);
-  let plaisir = $state(false);
+  /** Vrai s'il n'y a aucun mot à travailler (liste vidée entre-temps, rien « au hasard »). */
+  let vide = $state(false);
+  let source = $state<SourceSeance | undefined>();
+  let theme = $state<Theme>('classique');
+  /** Ce que la fin de la séance a dit de la liste (déjà réussie, animal). */
+  let finDeListe = $state<Pick<ResultatReponse, 'listeDejaReussie' | 'animalDeLaListe'>>({});
   let etoilesGagnees = $state(0);
   let badgesGagnes = $state<Badge[]>([]);
   let annonce = $state<Badge[]>([]);
   let debloque = $state<ElementCollection | undefined>();
   let recompenses = $state<Recompenses | undefined>();
-  /** Bilan de la séance terminée, pour expliquer l'absence d'animal. */
-  let bilan = $state<{ fautes: number; repondus: number } | undefined>();
+  /** Bilan de la séance terminée, pour expliquer le résultat. */
+  let bilan = $state<{ fautes: number; repondus: number; complete: boolean } | undefined>();
+  /** Animal déjà gagné par la liste relancée, pour le rappeler à l'enfant. */
+  const animalConnu = $derived(finDeListe.animalDeLaListe ? elementCollection(finDeListe.animalDeLaListe) : undefined);
 
   const jour = aujourdhui();
+  /** Couleurs des confettis du thème girly. */
+  const CONFETTIS = ['#ff8cc6', '#b48ae6', '#7fd8be', '#ffd36e', '#ff9fb0'];
   const audio = (m: Mot) => audioDisponible(m, etat.voixFr);
 
   onMount(async () => {
     await voixDetectee();
+    theme = (await depot.obtenirProfil(profilId))?.theme ?? 'classique';
     const d = demarrage;
-    if ('plaisir' in d) return lancerPlaisir(d.plaisir);
     let depart = 0;
     if ('reprise' in d) {
       const s = await depot.seanceEnCours(profilId, jour);
       if (!s) {
-        vide = { raison: 'rien' };
+        vide = true;
         return;
       }
       seanceId = s.id;
+      source = s.source;
       elements = s.elements;
       depart = s.position;
     } else {
       const mots = await depot.motsDuProfil(profilId);
-      const source = d.source;
+      source = d.source;
       const e =
-        source.type === 'liste'
-          ? composerSeanceListe({ mots, listeId: source.listeId, jour, audioDisponible: audio })
+        d.source.type === 'liste'
+          ? composerSeanceListe({ mots, listeId: d.source.listeId, audioDisponible: audio, hasard: Math.random })
           : composerSeanceHasard({ mots, jour, audioDisponible: audio, hasard: Math.random });
       if (e.length === 0) {
-        if (source.type === 'hasard') vide = { raison: 'rien' };
-        else
-          vide = {
-            raison: listeEntierementAcquise(mots, source.listeId) ? 'tout-acquis' : 'deja-fait',
-            listeId: source.listeId,
-          };
+        vide = true;
         return;
       }
-      const s = await depot.demarrerSeance(profilId, jour, source, e);
+      const s = await depot.demarrerSeance(profilId, jour, d.source, e);
       reecrireHistorique({ nom: 'seance', profilId, demarrage: { reprise: true } });
       seanceId = s.id;
       elements = s.elements;
     }
     await charger(depart);
   });
-
-  /** Dictée de toute une liste pour le plaisir ; abandonne la séance en cours sans en créer. */
-  async function lancerPlaisir(listeId: number) {
-    const mots = await depot.motsDuProfil(profilId);
-    const e = composerSeancePlaisir(mots, listeId, audio);
-    if (e.length === 0) {
-      vide = { raison: 'rien' };
-      return;
-    }
-    await depot.abandonnerSeanceEnCours(profilId);
-    plaisir = true;
-    vide = null;
-    elements = e;
-    await charger(0);
-  }
 
   async function charger(index: number) {
     if (index >= elements.length) {
@@ -113,9 +99,7 @@
     if (!mot) {
       // Mot retiré par le parent entre-temps : on passe au suivant.
       if (seanceId !== undefined) {
-        const res = await depot.ignorerElement(seanceId, jour, IDS_COLLECTION);
-        if (res.elementDebloque) debloque = elementCollection(res.elementDebloque);
-        annoncer(res.nouveauxBadges);
+        noter(await depot.ignorerElement(seanceId, jour, IDS_COLLECTION));
       }
       return charger(index + 1);
     }
@@ -135,16 +119,16 @@
     sonRecompense();
   }
 
+  /** Retient ce qu'une réponse a changé : récompenses, animal, badges, et en fin de séance l'état de la liste. */
+  function noter(res: ResultatReponse) {
+    recompenses = res.recompenses;
+    if (res.elementDebloque) debloque = elementCollection(res.elementDebloque);
+    if (res.terminee) finDeListe = { listeDejaReussie: res.listeDejaReussie, animalDeLaListe: res.animalDeLaListe };
+    annoncer(res.nouveauxBadges);
+  }
+
   async function surReponse(r: { correcte: boolean; positionsRatees: number[] }) {
     if (!courant) return;
-    if (plaisir) {
-      if (r.correcte) {
-        etoilesGagnees += ETOILES_PREMIER_COUP;
-        const g = await depot.gagnerEtoiles(profilId, ETOILES_PREMIER_COUP);
-        annoncer(g.nouveauxBadges);
-      }
-      return;
-    }
     const res = await depot.enregistrerReponse(
       seanceId!,
       { correcte: r.correcte, exercice: courant.element.exercice, positionsRatees: r.positionsRatees },
@@ -152,9 +136,7 @@
       IDS_COLLECTION,
     );
     if (r.correcte) etoilesGagnees += ETOILES_PREMIER_COUP;
-    recompenses = res.recompenses;
-    if (res.elementDebloque) debloque = elementCollection(res.elementDebloque);
-    annoncer(res.nouveauxBadges);
+    noter(res);
   }
 
   async function surRecopie() {
@@ -175,7 +157,7 @@
     recompenses = await depot.lireRecompenses(profilId);
     if (seanceId !== undefined) {
       const s = await depot.obtenirSeance(seanceId);
-      if (s) bilan = { fautes: s.fautes, repondus: s.repondus };
+      if (s) bilan = { fautes: s.fautes, repondus: s.repondus, complete: s.repondus === s.elements.length };
     }
     sonRecompense();
   }
@@ -185,7 +167,7 @@
   }
 </script>
 
-<div class="page seance">
+<div class="page seance theme-enfant" data-theme={theme}>
   <div class="barre">
     <button type="button" class="quitter" onclick={quitter} aria-label="Quitter la séance">✕</button>
     {#if elements.length > 0 && !fini}
@@ -199,43 +181,45 @@
 
   {#if vide}
     <div class="fin">
-      {#if vide.raison === 'tout-acquis'}
-        <p class="titre-fin">🏆 Tous les mots de cette liste sont acquis !</p>
-      {:else if vide.raison === 'deja-fait'}
-        <p class="titre-fin">👍 Plus rien à travailler aujourd’hui dans cette liste.</p>
-        <p class="gain">Ses mots reviendront demain.</p>
-      {:else}
-        <p class="titre-fin">Rien à travailler pour l’instant.</p>
-      {/if}
-      {#if vide.raison !== 'rien'}
-        {@const listeId = vide.listeId}
-        <button type="button" class="principal grand" onclick={() => lancerPlaisir(listeId)}>
-          🎧 Dictée de toute la liste, pour le plaisir
-        </button>
-      {/if}
+      <p class="titre-fin">Rien à travailler pour l’instant.</p>
       <button type="button" class="secondaire grand" onclick={quitter}>Retour</button>
     </div>
   {:else if fini}
-    <div class="fin">
-      <p class="titre-fin">🎉 {plaisir ? 'Dictée terminée !' : 'Séance terminée !'}</p>
+    <div class="confettis" aria-hidden="true">
+      {#each Array.from({ length: 36 }, (_, i) => i) as i (i)}
+        <span style="--x: {(i * 37) % 100}%; --delai: {(i % 12) * 0.12}s; --duree: {2.2 + (i % 5) * 0.35}s; --c: {CONFETTIS[i % CONFETTIS.length]}; --r: {(i * 47) % 360}deg"
+          >{i % 6 === 0 ? '♡' : ''}</span
+        >
+      {/each}
+    </div>
+    <div class="fin" data-fin={source?.type ?? 'reprise'}>
+      <p class="titre-fin">🎉 Séance terminée !</p>
       <p class="gain">+{etoilesGagnees} ⭐ · total {recompenses?.etoiles ?? 0} ⭐</p>
-      {#if !plaisir && recompenses}
+      {#if recompenses}
         <p class="gain">🔥 Série : {serieCourante(recompenses, jour)} jour{serieCourante(recompenses, jour) > 1 ? 's' : ''}</p>
       {/if}
       {#if debloque}
         <div class="nouveau">
-          <p>Sans aucune faute ! Nouveau dans ta collection :</p>
+          <p>Liste réussie ! Nouveau dans ta collection :</p>
           <span class="illustration">{debloque.illustration}</span>
           <strong>{debloque.nom}</strong>
         </div>
-      {:else if bilan && bilan.fautes > 0}
-        <p class="encouragement">
-          💪 Bien joué ! Termine une séance sans faute pour gagner un nouvel animal.
-        </p>
-      {:else if bilan && bilan.repondus < MOTS_MIN_POUR_COLLECTION}
-        <p class="encouragement">
-          💪 Bien joué ! Une séance sans faute d’au moins {MOTS_MIN_POUR_COLLECTION} mots fait gagner un nouvel animal.
-        </p>
+      {:else if source?.type === 'liste' && bilan}
+        {#if finDeListe.listeDejaReussie && bilan.fautes === 0}
+          <div class="nouveau deja">
+            <p>Bravo, sans aucune faute ! Tu as déjà gagné l’animal de cette liste.</p>
+            {#if animalConnu}
+              <span class="illustration">{animalConnu.illustration}</span>
+              <strong>{animalConnu.nom}</strong>
+            {/if}
+          </div>
+        {:else if finDeListe.listeDejaReussie}
+          <p class="encouragement">💪 Bien joué ! Continue à t’entraîner sur cette liste.</p>
+        {:else if bilan.fautes > 0 || !bilan.complete}
+          <p class="encouragement">💪 Bien joué ! Réussis toute la liste sans faute pour gagner son animal.</p>
+        {:else}
+          <p class="encouragement">🏆 Liste réussie, sans aucune faute !</p>
+        {/if}
       {/if}
       {#if badgesGagnes.length > 0}
         <div class="badges">
@@ -287,28 +271,28 @@
     height: 44px;
     border-radius: 50%;
     border: none;
-    background: #e3e8f2;
+    background: var(--neutre);
     font-size: 1.2rem;
   }
   .progression {
     flex: 1;
     height: 12px;
-    background: #e3e8f2;
+    background: var(--neutre);
     border-radius: 6px;
     overflow: hidden;
   }
   .progression div {
     height: 100%;
-    background: #2f9e5a;
+    background: var(--succes);
     transition: width 300ms;
   }
   .numero {
-    color: #4a5368;
+    color: var(--texte-doux);
     font-weight: 600;
   }
   .total {
     font-weight: 700;
-    color: #b57b00;
+    color: var(--etoile);
     margin-left: auto;
   }
   .fin {
@@ -340,7 +324,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    background: #fff;
+    background: var(--carte);
     border-radius: 20px;
     padding: 16px 28px;
     animation: rebond 700ms ease-out;
@@ -366,7 +350,7 @@
     z-index: 60;
   }
   .annonce {
-    background: #fff;
+    background: var(--carte);
     border-radius: 24px;
     padding: 24px;
     display: flex;

@@ -5,7 +5,7 @@ import type { Depot } from './depot';
  * une version plus récente de l'application : ce numéro, enregistré dans les paramètres, permet de
  * ne pas toucher à des données qu'on ne sait pas lire.
  */
-export const VERSION_DONNEES = 2;
+export const VERSION_DONNEES = 3;
 export const CLE_VERSION_DONNEES = 'versionDonnees';
 
 /**

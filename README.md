@@ -6,9 +6,11 @@ Toutes les données (code parent, profils, listes, photos, voix, progression) re
 ## Utilisation
 
 - **Listes nommées** : dans l'espace parent, « Listes de mots » d'un profil. Chaque liste a un nom libre (« Liste 4 », « Saisons »), sans limite de nombre de mots. Une liste peut être renommée ou masquée : l'enfant ne la voit plus, mais ses mots restent proposés dans les séances « Au hasard ».
-- **Coller une liste** : dans une liste, « Coller une liste de mots » accepte des mots séparés par des virgules, des points-virgules ou des retours à la ligne. Les majuscules sont mises en minuscules. Un aperçu montre les mots ajoutés, refusés (avec la raison) et déjà présents, avant de confirmer.
-- **Choix de la séance** : l'enfant choisit une liste ou « Au hasard » (révisions dues d'abord, puis mots non acquis, puis mots acquis, 10 mots au plus). Plusieurs séances par jour sont possibles ; une seule est en cours à la fois, et en choisir une autre abandonne la précédente sans perdre les progrès.
-- **Collection** : un animal est gagné à chaque séance terminée sans faute d'au moins 5 mots.
+- **Groupes de mots** : un mot peut être un groupe de mots (« pomme de terre », « il fait beau »), jusqu'à 60 caractères, en minuscules et sans ponctuation. Le clavier de l'enfant a une barre d'espace ; un espace en trop n'est pas compté comme une faute, et les espaces ne sont jamais masqués dans les mots à trous.
+- **Coller une liste** : dans une liste, « Coller une liste de mots » accepte des mots ou groupes de mots séparés par des virgules, des points-virgules ou des retours à la ligne. Les majuscules sont mises en minuscules. Un aperçu montre les mots ajoutés, refusés (avec la raison) et déjà présents, avant de confirmer.
+- **Choix de la séance** : l'enfant choisit une liste ou « Au hasard » (révisions dues d'abord, puis mots non acquis, puis mots acquis, 10 mots au plus). Une séance de liste reprend **toute la liste**, dans un ordre mélangé, et peut être relancée autant de fois qu'on veut, le même jour compris ; un mot ne monte quand même que d'un stade par jour. Une seule séance est en cours à la fois, et en choisir une autre abandonne la précédente sans perdre les progrès.
+- **Collection** : une liste est **réussie** quand une séance de toute la liste est terminée sans aucune faute. Sa première réussite rapporte un animal ; la refaire ensuite n'en rapporte plus, et les séances « Au hasard » n'en rapportent jamais (seulement des étoiles et la série). Les listes réussies s'affichent d'une autre couleur, avec leur animal. Les listes déjà réussies avant cette règle sont reconnues d'après l'historique des séances, sans animal associé.
+- **Thème** : dans le profil d'un enfant, le parent choisit le thème de son espace, « Classique » ou « Girly » (rose et lilas, confettis en fin de séance). L'espace parent et l'écran d'accueil ne changent pas.
 
 ## Prérequis
 
@@ -56,6 +58,6 @@ Dans les réglages du dépôt GitHub, choisir **Pages → Source : GitHub Action
 
 Une nouvelle version s'installe en arrière-plan et n'est utilisée qu'au lancement suivant de l'application.
 
-**Avant de pousser une mise à jour qui change le modèle de données** (comme le passage aux listes nommées), exporter une sauvegarde depuis l'application installée (espace parent → Sauvegarde). Les données existantes sont converties automatiquement au premier lancement de la nouvelle version, et une sauvegarde de l'ancien format reste importable.
+**Avant de pousser une mise à jour qui change le modèle de données** (comme le passage aux listes nommées, ou aux listes réussies), exporter une sauvegarde depuis l'application installée (espace parent → Sauvegarde). Les données existantes sont converties automatiquement au premier lancement de la nouvelle version, et une sauvegarde de l'ancien format reste importable.
 
 Les icônes provisoires sont générées par `node scripts/generer-icones.mjs`.

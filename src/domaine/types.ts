@@ -9,7 +9,11 @@ export interface Profil {
   age: number;
   avatar: string;
   creeLe: DateJour;
+  /** Thème de l'espace enfant ; absent = « classique ». */
+  theme?: Theme;
 }
+
+export type Theme = 'classique' | 'girly';
 
 export interface Liste {
   id?: number;
@@ -19,6 +23,10 @@ export interface Liste {
   /** Une liste masquée n'est plus proposée à l'enfant, mais ses mots restent révisés. */
   masquee: boolean;
   creeLe: DateJour;
+  /** Jour de la première séance de toute la liste terminée sans faute ; absent = liste pas encore réussie. */
+  reussieLe?: DateJour;
+  /** Élément de la collection gagné par cette réussite (absent si la collection était complète ou si la réussite est reconnue depuis l'historique). */
+  animal?: string;
 }
 
 export interface Mot {

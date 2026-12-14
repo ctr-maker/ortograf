@@ -4,7 +4,8 @@
  * (décisions 7 et 8 du design `listes-nommees-choix-seance`).
  */
 import type { DateJour } from './dates';
-import type { Liste, Seance } from './types';
+import { listeReussieParSeance } from './recompenses';
+import type { Liste, Mot, Seance } from './types';
 
 /** Liste telle qu'elle était enregistrée en V1. */
 export interface ListeV1 {
@@ -95,4 +96,26 @@ export function convertirSeanceV1(s: SeanceV1): Seance {
 export function convertirListesV1(listes: ListeV1[]): Liste[] {
   const triees = [...listes].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
   return dedoublonnerNoms(triees.map(convertirListeV1));
+}
+
+/**
+ * Listes déjà réussies avant que la réussite soit enregistrée sur la liste (décision 4 du design
+ * `listes-reussies-groupes-de-mots-theme`) : pour chaque liste pas encore marquée, le jour de la
+ * première séance de cette liste terminée sans faute et couvrant tous ses mots actuels.
+ * L'animal reste inconnu : rien ne relie les animaux déjà gagnés à une séance.
+ */
+export function listesReussiesDepuisHistorique(
+  listes: readonly Liste[],
+  mots: readonly Pick<Mot, 'id' | 'listeId'>[],
+  seances: readonly Seance[],
+): Map<number, DateJour> {
+  const ordre = [...seances].sort((a, b) => (a.date !== b.date ? (a.date < b.date ? -1 : 1) : (a.id ?? 0) - (b.id ?? 0)));
+  const resultat = new Map<number, DateJour>();
+  for (const liste of listes) {
+    if (liste.id === undefined || liste.reussieLe !== undefined) continue;
+    const motsListe = mots.filter((m) => m.listeId === liste.id);
+    const premiere = ordre.find((s) => listeReussieParSeance(s, liste.id!, motsListe));
+    if (premiere) resultat.set(liste.id, premiere.date);
+  }
+  return resultat;
 }

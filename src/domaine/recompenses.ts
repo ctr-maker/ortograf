@@ -1,10 +1,8 @@
 import { ajouterJours, ecartJours, estWeekEnd, type DateJour } from './dates';
-import type { Recompenses } from './types';
+import type { Mot, Recompenses, Seance } from './types';
 
 export const ETOILES_PREMIER_COUP = 2;
 export const ETOILES_RECOPIE = 1;
-/** Nombre minimal de réponses dans une séance pour débloquer un élément de collection. */
-export const MOTS_MIN_POUR_COLLECTION = 5;
 
 export interface Badge {
   id: string;
@@ -65,9 +63,20 @@ export function attribuerBadges(r: Recompenses, ctx: ContexteBadges): { recompen
   return { recompenses: { ...r, badges: [...r.badges, ...nouveaux.map((b) => b.id)] }, nouveaux };
 }
 
-/** Vrai si une séance terminée mérite un élément de collection : sans faute et au moins 5 réponses. */
-export function meriteElementCollection({ fautes, repondus }: { fautes: number; repondus: number }): boolean {
-  return fautes === 0 && repondus >= MOTS_MIN_POUR_COLLECTION;
+/**
+ * Vrai si la séance rend la liste réussie : c'est une séance de cette liste, terminée sans faute,
+ * dont chaque élément a été répondu, et qui comprend chaque mot actuel de la liste.
+ */
+export function listeReussieParSeance(
+  seance: Pick<Seance, 'source' | 'elements' | 'etat' | 'fautes' | 'repondus'>,
+  listeId: number,
+  motsDeLaListe: readonly Pick<Mot, 'id'>[],
+): boolean {
+  if (seance.source.type !== 'liste' || seance.source.listeId !== listeId) return false;
+  if (seance.etat !== 'terminee' || seance.fautes !== 0) return false;
+  if (seance.repondus !== seance.elements.length || motsDeLaListe.length === 0) return false;
+  const vus = new Set(seance.elements.map((e) => e.motId));
+  return motsDeLaListe.every((m) => vus.has(m.id!));
 }
 
 /** Débloque le prochain élément de la collection non encore obtenu, s'il en reste. */

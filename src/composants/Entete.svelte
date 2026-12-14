@@ -19,7 +19,7 @@
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    background: #3b6fd8;
+    background: var(--entete, #3b6fd8);
     color: #fff;
     position: sticky;
     top: 0;

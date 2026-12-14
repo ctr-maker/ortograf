@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ajouterJours, jourDeLaSemaine } from '../src/domaine/dates';
 import { appliquerReponse, reinitialiserProgression } from '../src/domaine/progression';
-import { composerSeanceHasard, composerSeanceListe, composerSeancePlaisir, listeEntierementAcquise, melanger, uneListeAcquise } from '../src/domaine/seance';
+import { composerSeanceHasard, composerSeanceListe, listeEntierementAcquise, melanger, uneListeAcquise } from '../src/domaine/seance';
 import { choisirTrous, nombreDeTrous } from '../src/domaine/trous';
 import { nouveauMot, type Mot } from '../src/domaine/types';
 import { positionsRatees, verifierReponse } from '../src/domaine/verification';
@@ -19,6 +19,29 @@ function mot(texte: string, champs: Partial<Mot> = {}, id = 1): Mot {
 describe('dates', () => {
   it('le 14 décembre 2026 est un lundi', () => {
     expect(jourDeLaSemaine(LUNDI)).toBe(1);
+  });
+});
+
+describe('groupes de mots (exercices-orthographe)', () => {
+  it('espace oublié : « pommede terre » est incorrect', () => {
+    expect(verifierReponse('pommede terre', 'pomme de terre')).toBe(false);
+  });
+  it('espace en trop : double espace ou espace final, correct', () => {
+    expect(verifierReponse('pomme  de terre', 'pomme de terre')).toBe(true);
+    expect(verifierReponse('pomme de terre ', 'pomme de terre')).toBe(true);
+    expect(verifierReponse(' pomme de terre', 'pomme de terre')).toBe(true);
+  });
+  it('lettres ratées : positions du mot attendu malgré les espaces en trop', () => {
+    expect(positionsRatees('pomme  de tere', 'pomme de terre')).toEqual([12]);
+  });
+  it('mot à trous : « pomme de terre » a 3 trous, tous sur des lettres', () => {
+    for (let s = 1; s < 30; s++) {
+      let x = s;
+      const hasard = () => ((x = (x * 16807) % 2147483647) - 1) / 2147483646;
+      const trous = choisirTrous('pomme de terre', [5, 8], hasard);
+      expect(trous).toHaveLength(3);
+      for (const p of trous) expect('pomme de terre'[p]).not.toBe(' ');
+    }
   });
 });
 
@@ -74,11 +97,8 @@ describe('appliquerReponse : progression (planification-entrainement)', () => {
   it('réussite en copie flash lundi : passe au stade trous, proposé au plus tôt mardi', () => {
     const m = appliquerReponse(mot('oiseau'), { correcte: true, exercice: 'flash' }, LUNDI);
     expect(m.stade).toBe('trous');
-    const ok = () => true;
-    expect(composerSeanceListe({ mots: [m], listeId: 1, jour: LUNDI, audioDisponible: ok })).toEqual([]);
-    expect(composerSeanceListe({ mots: [m], listeId: 1, jour: MARDI, audioDisponible: ok })).toEqual([
-      { motId: 1, exercice: 'trous', revision: false },
-    ]);
+    expect(m.dernierProgres).toBe(LUNDI);
+    expect(appliquerReponse(m, { correcte: true, exercice: 'trous' }, MARDI).stade).toBe('dictee');
   });
 
   it('un seul stade par jour au plus', () => {
@@ -154,7 +174,9 @@ describe('révisions (planification-entrainement)', () => {
     let m = mot('oiseau', { stade: 'dictee', reussitesDictee: [MERCREDI] });
     m = appliquerReponse(m, { correcte: true, exercice: 'dictee' }, JEUDI);
     const j7 = ajouterJours(JEUDI, 7);
-    expect(composerSeanceListe({ mots: [m], listeId: 1, jour: j7, audioDisponible: ok })).toEqual([]);
+    expect(composerSeanceListe({ mots: [m], listeId: 1, audioDisponible: ok, hasard: () => 0 })).toEqual([
+      { motId: 1, exercice: 'dictee', revision: true },
+    ]);
     expect(composerSeanceHasard({ mots: [m], jour: j7, audioDisponible: ok, hasard: () => 0 })).toEqual([
       { motId: 1, exercice: 'dictee', revision: true },
     ]);
@@ -182,55 +204,77 @@ describe('révisions (planification-entrainement)', () => {
   });
 });
 
-describe('composerSeanceListe (planification-entrainement, prononciation-mots)', () => {
+describe('composerSeanceListe : toute la liste (planification-entrainement, prononciation-mots)', () => {
   const ok = () => true;
+  const graine = (s: number) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+  const ids = (e: { motId: number }[]) => e.map((x) => x.motId).sort((a, b) => a - b);
 
-  it('liste de 12 mots : 10 proposés, les 2 autres en priorité à la séance suivante', () => {
+  it('liste de 12 mots : la séance propose les 12, chacun une fois, dans un ordre mélangé', () => {
     const mots = Array.from({ length: 12 }, (_, i) => mot(`mot${'abcdefghijkl'[i]}`, { ordre: i }, i + 1));
-    const lundi = composerSeanceListe({ mots, listeId: 1, jour: LUNDI, audioDisponible: ok });
-    expect(lundi).toHaveLength(10);
-    const travailles = mots.map((m) =>
-      lundi.some((e) => e.motId === m.id) ? appliquerReponse(m, { correcte: false, exercice: 'flash' }, LUNDI) : m,
-    );
-    const mardi = composerSeanceListe({ mots: travailles, listeId: 1, jour: MARDI, audioDisponible: ok });
-    expect(mardi.slice(0, 2).map((e) => e.motId)).toEqual([11, 12]);
+    const e = composerSeanceListe({ mots, listeId: 1, audioDisponible: ok, hasard: graine(7) });
+    expect(ids(e)).toEqual(mots.map((m) => m.id));
+    expect(e.map((x) => x.motId)).not.toEqual(mots.map((m) => m.id));
   });
 
-  it('deuxième séance de la même liste le même jour : seulement des mots pas encore travaillés', () => {
-    const mots = Array.from({ length: 25 }, (_, i) => mot('m' + i, { ordre: i }, i + 1));
-    const matin = composerSeanceListe({ mots, listeId: 1, jour: LUNDI, audioDisponible: ok });
-    const apres = mots.map((m) => (matin.some((e) => e.motId === m.id) ? appliquerReponse(m, { correcte: true, exercice: 'flash' }, LUNDI) : m));
-    const soir = composerSeanceListe({ mots: apres, listeId: 1, jour: LUNDI, audioDisponible: ok });
-    expect(soir).toHaveLength(10);
-    expect(soir.some((e) => matin.some((x) => x.motId === e.motId))).toBe(false);
+  it('relance le même jour : de nouveau tous les mots, travaillés ou non', () => {
+    const mots = Array.from({ length: 5 }, (_, i) => mot('m' + 'abcde'[i], { ordre: i }, i + 1));
+    const matin = composerSeanceListe({ mots, listeId: 1, audioDisponible: ok, hasard: graine(3) });
+    const apres = mots.map((m) => appliquerReponse(m, { correcte: true, exercice: 'flash' }, LUNDI));
+    const soir = composerSeanceListe({ mots: apres, listeId: 1, audioDisponible: ok, hasard: graine(4) });
+    expect(ids(soir)).toEqual(ids(matin));
+    expect(soir.every((x) => x.exercice === 'trous')).toBe(true);
+  });
+
+  it('même liste trois fois le même lundi : un seul stade gagné, dictée à partir de mardi', () => {
+    let m = mot('oiseau');
+    for (let k = 0; k < 3; k++) {
+      const [e] = composerSeanceListe({ mots: [m], listeId: 1, audioDisponible: ok, hasard: () => 0 });
+      m = appliquerReponse(m, { correcte: true, exercice: e.exercice }, LUNDI);
+    }
+    expect(m.stade).toBe('trous');
+    m = appliquerReponse(m, { correcte: true, exercice: 'trous' }, MARDI);
+    expect(composerSeanceListe({ mots: [m], listeId: 1, audioDisponible: ok, hasard: () => 0 })[0].exercice).toBe('dictee');
+  });
+
+  it('erreur lors d’une relance : le mot recule', () => {
+    const m = appliquerReponse(mot('beaucoup', { stade: 'dictee', derniereFois: LUNDI }), { correcte: false, exercice: 'dictee' }, LUNDI);
+    expect(m.stade).toBe('trous');
   });
 
   it('seulement les mots de la liste choisie', () => {
     const mots = [mot('verre', { listeId: 2 }, 1), mot('toujours', { listeId: 1 }, 2)];
-    expect(composerSeanceListe({ mots, listeId: 2, jour: LUNDI, audioDisponible: ok }).map((e) => e.motId)).toEqual([1]);
+    expect(composerSeanceListe({ mots, listeId: 2, audioDisponible: ok, hasard: () => 0 }).map((e) => e.motId)).toEqual([1]);
   });
 
-  it('tout est acquis : séance vide, dictée de toute la liste pour le plaisir', () => {
-    const mots = [mot('verre', { stade: 'acquis', prochaineRevision: ajouterJours(LUNDI, 5) })];
-    expect(composerSeanceListe({ mots, listeId: 1, jour: LUNDI, audioDisponible: ok })).toEqual([]);
+  it('liste entièrement acquise : tous les mots en dictée', () => {
+    const mots = [
+      mot('verre', { stade: 'acquis', prochaineRevision: ajouterJours(LUNDI, 5) }, 1),
+      mot('lune', { stade: 'acquis' }, 2),
+    ];
+    const e = composerSeanceListe({ mots, listeId: 1, audioDisponible: ok, hasard: () => 0 });
+    expect(ids(e)).toEqual([1, 2]);
+    expect(e.every((x) => x.exercice === 'dictee')).toBe(true);
     expect(listeEntierementAcquise(mots, 1)).toBe(true);
     expect(uneListeAcquise(mots)).toBe(true);
-    expect(composerSeancePlaisir(mots, 1, ok)).toEqual([{ motId: 1, exercice: 'dictee', revision: false }]);
   });
 
-  it('synthèse indisponible et pas d’enregistrement : pas de dictée, mot à trous à la place', () => {
+  it('sans audio : mot au stade dictée ou acquis en mot à trous dans une liste, acquis écarté « au hasard »', () => {
     const mots = [
       mot('verre', { stade: 'dictee' }, 1),
       mot('lapin', { stade: 'dictee', voixId: 7 }, 2),
       mot('chat', {}, 3),
+      mot('lune', { stade: 'acquis' }, 4),
     ];
     const audio = (m: Mot) => m.voixId !== undefined;
-    const e = composerSeanceListe({ mots, listeId: 1, jour: LUNDI, audioDisponible: audio });
-    expect(e.map((x) => [x.motId, x.exercice])).toEqual([
+    const e = composerSeanceListe({ mots, listeId: 1, audioDisponible: audio, hasard: () => 0 });
+    expect(e.map((x) => [x.motId, x.exercice]).sort((a, b) => (a[0] as number) - (b[0] as number))).toEqual([
       [1, 'trous'],
       [2, 'dictee'],
       [3, 'flash'],
+      [4, 'trous'],
     ]);
+    const h = composerSeanceHasard({ mots, jour: LUNDI, audioDisponible: audio, hasard: () => 0 });
+    expect(h.map((x) => x.motId)).not.toContain(4);
   });
 });
 

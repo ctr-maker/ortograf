@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import Entete from '../../composants/Entete.svelte';
   import { COLLECTION } from '../../donnees/collection';
+  import type { Theme } from '../../domaine/types';
   import { depot } from '../../donnees/depot';
 
   interface Props {
@@ -11,12 +12,14 @@
   let { profilId }: Props = $props();
 
   let debloques = $state<string[]>([]);
+  let theme = $state<Theme>('classique');
   onMount(async () => {
     debloques = (await depot.lireRecompenses(profilId)).collection;
+    theme = (await depot.obtenirProfil(profilId))?.theme ?? 'classique';
   });
 </script>
 
-<div class="page">
+<div class="page theme-enfant" data-theme={theme}>
   <Entete titre="Ma collection · {debloques.length}/{COLLECTION.length}" />
   <div class="grille">
     {#each COLLECTION as e (e.id)}
@@ -40,7 +43,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    background: #fff;
+    background: var(--carte);
     border-radius: 14px;
     padding: 8px 4px;
   }
@@ -56,6 +59,6 @@
     text-align: center;
   }
   .verrouille .nom {
-    color: #9aa3b5;
+    color: var(--texte-pale);
   }
 </style>

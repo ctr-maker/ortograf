@@ -3,9 +3,20 @@ export function normaliser(texte: string): string {
   return texte.normalize('NFC').replace(/[’ʼ‘]/g, "'");
 }
 
-/** Correct si et seulement si identique au mot attendu, accents, apostrophes et traits d'union compris. */
+/**
+ * Retire les espaces au début et à la fin et réduit plusieurs espaces consécutifs à un seul
+ * (groupes de mots, décision 5 du design `listes-reussies-groupes-de-mots-theme`).
+ */
+export function nettoyerEspaces(texte: string): string {
+  return texte.trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Correct si et seulement si identique au mot attendu, accents, apostrophes, traits d'union et
+ * espaces entre les mots compris ; les espaces en trop ne comptent pas.
+ */
 export function verifierReponse(reponse: string, attendu: string): boolean {
-  return normaliser(reponse) === normaliser(attendu);
+  return nettoyerEspaces(normaliser(reponse)) === nettoyerEspaces(normaliser(attendu));
 }
 
 /**
@@ -14,7 +25,7 @@ export function verifierReponse(reponse: string, attendu: string): boolean {
  */
 export function positionsRatees(reponse: string, attendu: string): number[] {
   const a = [...normaliser(attendu)];
-  const r = [...normaliser(reponse)];
+  const r = [...nettoyerEspaces(normaliser(reponse))];
   const n = a.length;
   const m = r.length;
   const t: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));

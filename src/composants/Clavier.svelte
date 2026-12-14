@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Clavier intégré (décision 6, spec clavier-integre) : AZERTY, rangée d'accents toujours visible,
-   * accents supplémentaires, apostrophe, trait d'union, effacement, validation.
+   * accents supplémentaires, apostrophe, trait d'union, effacement, barre d'espace (groupes de mots), validation.
    * Aucun champ natif : le clavier du système ne s'ouvre jamais, aucune autocorrection.
    */
   interface Props {
@@ -92,6 +92,13 @@
   <div class="rangee">
     <button
       type="button"
+      class="touche espace"
+      class:appuyee={appuyee === ' '}
+      aria-label="Espace"
+      onpointerdown={(e) => appui(e, ' ', () => lettre(' '))}>espace</button
+    >
+    <button
+      type="button"
       class="touche valider"
       class:appuyee={appuyee === 'ok'}
       disabled={!validationPossible || desactive}
@@ -106,7 +113,7 @@
     flex-direction: column;
     gap: 6px;
     padding: 8px 4px calc(8px + env(safe-area-inset-bottom));
-    background: #dfe4ee;
+    background: var(--clavier-fond);
     border-radius: 16px 16px 0 0;
     user-select: none;
     -webkit-user-select: none;
@@ -127,44 +134,50 @@
     min-height: 52px;
     border: none;
     border-radius: 8px;
-    background: #fff;
-    box-shadow: 0 2px 0 #aab3c5;
+    background: var(--carte);
+    box-shadow: 0 2px 0 var(--touche-ombre);
     font: inherit;
     font-size: 1.5rem;
-    color: #1d2433;
+    color: var(--texte);
     padding: 0;
     transition: transform 60ms, background-color 60ms;
   }
   .touche.accent {
-    background: #fff6dc;
-    box-shadow: 0 2px 0 #d9c58c;
+    background: var(--touche-accent);
+    box-shadow: 0 2px 0 var(--touche-accent-ombre);
   }
   .touche.plus {
     font-size: 1.1rem;
   }
   .touche.plus.actif {
-    background: #ffe39a;
+    background: var(--touche-accent-actif);
   }
   .touche.effacer {
     flex: 1.5 1 0;
     max-width: 84px;
-    background: #cfd6e4;
+    background: var(--touche-effacer);
+  }
+  .touche.espace {
+    flex: 1.4 1 0;
+    max-width: none;
+    font-size: 1.1rem;
+    color: var(--texte-doux);
   }
   .touche.valider {
     flex: 1;
     max-width: none;
-    background: #2f9e5a;
+    background: var(--succes);
     color: #fff;
     font-size: 1.3rem;
     font-weight: 700;
-    box-shadow: 0 2px 0 #1e6b3c;
+    box-shadow: 0 2px 0 var(--succes-ombre);
   }
   .touche.valider:disabled {
-    background: #9fb8a8;
+    background: var(--succes-inactif);
   }
   .touche.appuyee {
     transform: translateY(2px) scale(0.94);
-    background: #3b6fd8;
+    background: var(--accent);
     color: #fff;
     box-shadow: none;
   }

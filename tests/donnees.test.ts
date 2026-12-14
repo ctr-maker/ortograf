@@ -28,7 +28,7 @@ async function profilComplet(prenom: string) {
 
 describe('base Dexie', () => {
   it('s’ouvre et chaque table accepte un enregistrement', async () => {
-    expect(db.verno).toBe(2);
+    expect(db.verno).toBe(3);
     await db.parametres.put({ cle: 'x', valeur: 1 });
     const p = (await db.profils.add({ prenom: 'Léa', age: 7, avatar: '🦊', creeLe: LUNDI })) as number;
     const l = (await db.listes.add({ profilId: p, nom: 'Liste 4', masquee: false, creeLe: LUNDI })) as number;
@@ -104,7 +104,7 @@ describe('dépôt', () => {
 
   it('ajout en lot : à la suite, dans l’ordre, en ignorant ce qui est devenu invalide', async () => {
     const { listeId } = await profilComplet('Léa');
-    const ids = await depot.ajouterMots(listeId, ['oiseau', 'Beaucoup', 'verre', 'pomme de terre', 'oiseau', 'lune']);
+    const ids = await depot.ajouterMots(listeId, ['oiseau', 'Beaucoup', 'verre', 'pomme2', 'oiseau', 'lune']);
     expect(ids).toHaveLength(3);
     expect((await depot.motsDeListe(listeId)).map((m) => [m.texte, m.ordre])).toEqual([
       ['verre', 0],
@@ -144,9 +144,9 @@ describe('dépôt', () => {
     const seance = (await depot.seanceEnCours(a.id, LUNDI))!;
     const r = await depot.enregistrerReponse(seance.id!, { correcte: true, exercice: 'flash' }, LUNDI, ['x', 'y']);
     expect(r.terminee).toBe(true);
-    // Séance d'un seul mot : trop courte pour un élément de collection.
-    expect(r.elementDebloque).toBeUndefined();
-    expect(r.recompenses).toMatchObject({ etoiles: 2, serie: 1, collection: [] });
+    // Séance de toute la liste (un mot), sans faute : la liste est réussie et rapporte son animal.
+    expect(r.elementDebloque).toBe('x');
+    expect(r.recompenses).toMatchObject({ etoiles: 2, serie: 1, collection: ['x'] });
     expect(r.nouveauxBadges.map((x) => x.id)).toContain('premiere-seance');
     expect(r.mot?.stade).toBe('trous');
     expect(await depot.seanceEnCours(a.id, LUNDI)).toBeUndefined();
@@ -200,7 +200,7 @@ describe('dépôt', () => {
     expect(await depot.seanceEnCours(id, '2026-12-15')).toBeUndefined();
   });
 
-  it('abandonner la séance en cours (dictée pour le plaisir) sans en créer', async () => {
+  it('abandonner la séance en cours sans en créer', async () => {
     const { id } = await profilComplet('Léa');
     await depot.abandonnerSeanceEnCours(id);
     expect(await depot.seanceEnCours(id, LUNDI)).toBeUndefined();
@@ -208,22 +208,23 @@ describe('dépôt', () => {
   });
 });
 
-describe('collection : séances sans faute (recompenses)', () => {
+describe('collection : listes réussies (recompenses)', () => {
   const CATALOGUE = ['renard', 'hibou', 'loutre'];
 
-  async function profilAvecMots(n: number) {
-    const id = await depot.creerProfil({ prenom: 'Léa', age: 8, avatar: '🦊', creeLe: LUNDI });
-    const listeId = await depot.creerListe(id, 'Liste 4', LUNDI);
-    const mots = 'abcdefghijklmnopqrst'.slice(0, n).split('').map((c) => 'mot' + c);
+  async function profilAvecMots(n: number, nom = 'Liste 4', profilId?: number) {
+    const id = profilId ?? (await depot.creerProfil({ prenom: 'Léa', age: 8, avatar: '🦊', creeLe: LUNDI }));
+    const listeId = await depot.creerListe(id, nom, LUNDI);
+    const mots = 'abcdefghijklmnopqrst'.slice(0, n).split('').map((c) => nom.toLowerCase().replace(/[^a-z]/g, '') + c);
     const ids = await depot.ajouterMots(listeId, mots);
     return { id, listeId, ids };
   }
 
-  async function jouer(profilId: number, motIds: number[], fautes: number[] = [], jour = LUNDI) {
+  /** Joue une séance avec ces mots ; `fautes` : rangs des réponses fausses. Source : la liste, ou « Au hasard ». */
+  async function jouer(profilId: number, motIds: number[], listeId: number | null, fautes: number[] = [], jour = LUNDI) {
     const s = await depot.demarrerSeance(
       profilId,
       jour,
-      { type: 'hasard' },
+      listeId === null ? { type: 'hasard' } : { type: 'liste', listeId },
       motIds.map((motId) => ({ motId, exercice: 'flash' as const, revision: false })),
     );
     let dernier;
@@ -233,42 +234,85 @@ describe('collection : séances sans faute (recompenses)', () => {
     return dernier!;
   }
 
-  it('déblocage : séance de 5 mots sans faute', async () => {
-    const { id, ids } = await profilAvecMots(5);
-    const r = await jouer(id, ids);
+  it('première réussite d’une liste : un animal, la liste devient réussie', async () => {
+    const { id, listeId, ids } = await profilAvecMots(6);
+    const r = await jouer(id, ids, listeId);
     expect(r.terminee).toBe(true);
-    expect(r.elementDebloque).toBe('renard');
+    expect(r).toMatchObject({ elementDebloque: 'renard', listeDejaReussie: false, animalDeLaListe: 'renard' });
     expect(r.recompenses.collection).toEqual(['renard']);
+    expect(await db.listes.get(listeId)).toMatchObject({ reussieLe: LUNDI, animal: 'renard' });
   });
 
-  it('séance avec une faute : pas d’animal, étoiles gardées', async () => {
-    const { id, ids } = await profilAvecMots(6);
-    const r = await jouer(id, ids, [3]);
-    expect(r.elementDebloque).toBeUndefined();
+  it('liste déjà réussie : pas de nouvel animal, le même jour comme un autre jour', async () => {
+    const { id, listeId, ids } = await profilAvecMots(3);
+    await jouer(id, ids, listeId);
+    const memeJour = await jouer(id, ids, listeId);
+    expect(memeJour).toMatchObject({ elementDebloque: undefined, listeDejaReussie: true, animalDeLaListe: 'renard' });
+    const autreJour = await jouer(id, ids, listeId, [], '2026-12-16');
+    expect(autreJour.elementDebloque).toBeUndefined();
+    expect(autreJour.recompenses.collection).toEqual(['renard']);
+    expect(autreJour.recompenses.etoiles).toBe(18);
+    // Des mots ajoutés ensuite ne remettent pas la liste en jeu.
+    const nouveaux = await depot.ajouterMots(listeId, ['zebre']);
+    expect((await jouer(id, [...ids, ...nouveaux], listeId, [], '2026-12-17')).elementDebloque).toBeUndefined();
+    expect((await db.listes.get(listeId))?.reussieLe).toBe(LUNDI);
+  });
+
+  it('plusieurs listes réussies le même jour : un animal par liste', async () => {
+    const l1 = await profilAvecMots(2, 'Liste 4');
+    const l2 = await profilAvecMots(2, 'Saisons', l1.id);
+    const l3 = await profilAvecMots(2, 'Couleurs', l1.id);
+    const animaux = [];
+    for (const l of [l1, l2, l3]) animaux.push((await jouer(l1.id, l.ids, l.listeId)).elementDebloque);
+    expect(animaux).toEqual(['renard', 'hibou', 'loutre']);
+  });
+
+  it('petite liste : 2 mots sans faute suffisent', async () => {
+    const { id, listeId, ids } = await profilAvecMots(2);
+    expect((await jouer(id, ids, listeId)).elementDebloque).toBe('renard');
+  });
+
+  it('séance avec une faute : pas d’animal, étoiles gardées, liste non réussie', async () => {
+    const { id, listeId, ids } = await profilAvecMots(6);
+    const r = await jouer(id, ids, listeId, [3]);
+    expect(r).toMatchObject({ elementDebloque: undefined, listeDejaReussie: false });
     expect(r.recompenses.collection).toEqual([]);
     expect(r.recompenses.etoiles).toBe(10);
+    expect((await db.listes.get(listeId))?.reussieLe).toBeUndefined();
   });
 
-  it('séance trop courte : 4 mots sans faute, pas d’animal', async () => {
-    const { id, ids } = await profilAvecMots(4);
-    expect((await jouer(id, ids)).elementDebloque).toBeUndefined();
-  });
-
-  it('plusieurs séances sans faute le même jour : un animal chacune ; la série compte le jour une fois', async () => {
+  it('séance « Au hasard » sans faute : étoiles et série, pas d’animal', async () => {
     const { id, ids } = await profilAvecMots(10);
-    const r1 = await jouer(id, ids.slice(0, 5));
-    const r2 = await jouer(id, ids.slice(5));
-    expect([r1.elementDebloque, r2.elementDebloque]).toEqual(['renard', 'hibou']);
-    expect(r2.recompenses.serie).toBe(1);
+    const r = await jouer(id, ids, null);
+    expect(r.elementDebloque).toBeUndefined();
+    expect(r.listeDejaReussie).toBeUndefined();
+    expect(r.recompenses).toMatchObject({ etoiles: 20, serie: 1, collection: [] });
   });
 
-  it('séance abandonnée : pas d’animal, progrès gardés', async () => {
-    const { id, ids } = await profilAvecMots(6);
-    const s = await depot.demarrerSeance(id, LUNDI, { type: 'hasard' }, ids.map((motId) => ({ motId, exercice: 'flash' as const, revision: false })));
+  it('séance qui ne couvre pas toute la liste : pas d’animal', async () => {
+    const { id, listeId, ids } = await profilAvecMots(4);
+    expect((await jouer(id, ids.slice(0, 3), listeId)).elementDebloque).toBeUndefined();
+  });
+
+  it('séance abandonnée : pas d’animal, liste non réussie, progrès gardés', async () => {
+    const { id, listeId, ids } = await profilAvecMots(6);
+    const s = await depot.demarrerSeance(id, LUNDI, { type: 'liste', listeId }, ids.map((motId) => ({ motId, exercice: 'flash' as const, revision: false })));
     for (let i = 0; i < 5; i++) await depot.enregistrerReponse(s.id!, { correcte: true, exercice: 'flash' }, LUNDI, CATALOGUE);
     await depot.demarrerSeance(id, LUNDI, { type: 'hasard' }, [{ motId: ids[5], exercice: 'flash', revision: false }]);
     expect((await depot.lireRecompenses(id)).collection).toEqual([]);
+    expect((await db.listes.get(listeId))?.reussieLe).toBeUndefined();
     expect((await db.mots.get(ids[0]))?.stade).toBe('trous');
+  });
+
+  it('collection complète : la liste devient réussie sans animal', async () => {
+    const { id, listeId, ids } = await profilAvecMots(2);
+    await db.recompenses.update(id, { collection: [...CATALOGUE] });
+    const r = await jouer(id, ids, listeId);
+    expect(r.elementDebloque).toBeUndefined();
+    expect(r.listeDejaReussie).toBe(false);
+    const liste = await db.listes.get(listeId);
+    expect(liste?.reussieLe).toBe(LUNDI);
+    expect(liste?.animal).toBeUndefined();
   });
 
   it('liste acquise : badge dès qu’une liste du profil est entièrement acquise, même masquée', async () => {

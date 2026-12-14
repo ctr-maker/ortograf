@@ -5,7 +5,7 @@ import {
   ajouterEtoiles,
   attribuerBadges,
   debloquerElement,
-  meriteElementCollection,
+  listeReussieParSeance,
   mettreAJourSerie,
   type Badge,
 } from '../domaine/recompenses';
@@ -315,12 +315,29 @@ export class Depot {
       const fautes = seance.fautes + (reponse && !reponse.correcte ? 1 : 0);
       const terminee = position >= seance.elements.length;
       let elementDebloque: string | undefined;
+      let listeDejaReussie: boolean | undefined;
+      let animalDeLaListe: string | undefined;
       if (terminee) {
         r = mettreAJourSerie(r, jour);
-        if (meriteElementCollection({ fautes, repondus })) {
-          const deblocage = debloquerElement(r, catalogue);
-          r = deblocage.recompenses;
-          elementDebloque = deblocage.element;
+        // Seule une séance de liste peut rapporter un animal, une seule fois par liste (décision 2).
+        if (seance.source.type === 'liste') {
+          const listeId = seance.source.listeId;
+          const liste = await d.listes.get(listeId);
+          if (liste) {
+            listeDejaReussie = liste.reussieLe !== undefined;
+            animalDeLaListe = liste.animal;
+            const motsListe = await d.mots.where('listeId').equals(listeId).toArray();
+            const finale = { ...seance, repondus, fautes, etat: 'terminee' as const };
+            if (!listeDejaReussie && listeReussieParSeance(finale, listeId, motsListe)) {
+              const deblocage = debloquerElement(r, catalogue);
+              r = deblocage.recompenses;
+              elementDebloque = deblocage.element;
+              animalDeLaListe = elementDebloque;
+              const maj: Partial<Liste> = { reussieLe: jour };
+              if (elementDebloque) maj.animal = elementDebloque;
+              await d.listes.update(listeId, maj);
+            }
+          }
         }
       }
 
@@ -330,11 +347,11 @@ export class Depot {
 
       await d.recompenses.put(r);
       await d.seances.update(seanceId, { position, repondus, fautes, etat: terminee ? 'terminee' : 'en-cours' });
-      return { mot: motMaj, recompenses: r, nouveauxBadges: badges.nouveaux, terminee, elementDebloque };
+      return { mot: motMaj, recompenses: r, nouveauxBadges: badges.nouveaux, terminee, elementDebloque, listeDejaReussie, animalDeLaListe };
     });
   }
 
-  /** Ajoute des étoiles hors progression (recopie réussie, dictée pour le plaisir). */
+  /** Ajoute des étoiles hors progression (recopie réussie après une erreur). */
   async gagnerEtoiles(profilId: number, n: number): Promise<{ recompenses: Recompenses; nouveauxBadges: Badge[] }> {
     const d = this.db;
     return d.transaction('rw', [d.recompenses, d.mots], async () => {
@@ -353,7 +370,12 @@ export interface ResultatReponse {
   recompenses: Recompenses;
   nouveauxBadges: Badge[];
   terminee: boolean;
+  /** Élément de collection gagné par la première réussite de la liste. */
   elementDebloque?: string;
+  /** En fin de séance de liste : vrai si la liste était déjà réussie avant cette séance. */
+  listeDejaReussie?: boolean;
+  /** En fin de séance de liste : l'animal que la liste a rapporté, s'il est connu. */
+  animalDeLaListe?: string;
 }
 
 export const depot = new Depot();

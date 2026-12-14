@@ -5,7 +5,8 @@
   import { BADGES, serieCourante } from '../../domaine/recompenses';
   import { listeEntierementAcquise } from '../../domaine/seance';
   import type { Liste, Profil, Recompenses, Seance } from '../../domaine/types';
-  import { depot } from '../../donnees/depot';
+  import { elementCollection, type ElementCollection } from '../../donnees/collection';
+import { depot } from '../../donnees/depot';
   import { aller, retour } from '../../etat.svelte';
 
   interface Props {
@@ -16,6 +17,9 @@
   interface Carte {
     liste: Liste;
     acquise: boolean;
+    reussie: boolean;
+    /** Animal rapporté par la liste réussie, s'il est connu. */
+    animal?: ElementCollection;
   }
 
   let charge = $state(false);
@@ -36,7 +40,12 @@
     aDesMots = mots.length > 0;
     cartes = listes
       .filter((l) => !l.masquee && mots.some((m) => m.listeId === l.id))
-      .map((liste) => ({ liste, acquise: listeEntierementAcquise(mots, liste.id) }));
+      .map((liste) => ({
+        liste,
+        acquise: listeEntierementAcquise(mots, liste.id),
+        reussie: liste.reussieLe !== undefined,
+        animal: liste.animal ? elementCollection(liste.animal) : undefined,
+      }));
     if (enCours) {
       const source = enCours.source;
       nomEnCours = source.type === 'hasard' ? 'Au hasard' : (listes.find((l) => l.id === source.listeId)?.nom ?? 'ma séance');
@@ -47,7 +56,7 @@
   const serie = $derived(recompenses ? serieCourante(recompenses, aujourdhui()) : 0);
 </script>
 
-<div class="page enfant">
+<div class="page enfant theme-enfant" data-theme={profil?.theme ?? 'classique'}>
   <div class="haut">
     <button type="button" class="retour" onclick={retour} aria-label="Changer de profil">←</button>
     <span class="avatar">{profil?.avatar}</span>
@@ -74,9 +83,15 @@
               type="button"
               class="carte-liste"
               class:acquise={c.acquise}
+              class:reussie={c.reussie}
+              data-reussie={c.reussie}
               onclick={() => aller({ nom: 'seance', profilId, demarrage: { source: { type: 'liste', listeId: c.liste.id! } } })}
             >
+              {#if c.reussie}
+                <span class="animal" aria-hidden={!c.animal}>{c.animal?.illustration ?? '✅'}</span>
+              {/if}
               <span class="nom">{c.liste.nom}</span>
+              {#if c.reussie}<span class="etat">{c.animal ? `réussie · ${c.animal.nom}` : 'réussie'}</span>{/if}
               {#if c.acquise}<span class="etat">🏆 acquise</span>{/if}
             </button>
           {/each}
@@ -123,7 +138,7 @@
     height: 44px;
     border-radius: 50%;
     border: none;
-    background: #e3e8f2;
+    background: var(--neutre);
     font-size: 1.3rem;
   }
   .avatar {
@@ -142,15 +157,15 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    background: #fff;
+    background: var(--carte);
     border-radius: 16px;
     padding: 12px;
-    color: #4a5368;
+    color: var(--texte-doux);
   }
   .gros {
     font-size: 1.8rem;
     font-weight: 800;
-    color: #1d2433;
+    color: var(--texte);
   }
   .centre {
     flex: 1;
@@ -166,7 +181,7 @@
     min-height: 90px;
     padding: 16px 32px;
     border-radius: 24px;
-    box-shadow: 0 5px 0 #234a9c;
+    box-shadow: 0 5px 0 var(--accent-ombre);
   }
   .fini {
     font-size: 1.4rem;
@@ -187,9 +202,9 @@
   .carte-liste {
     min-height: 84px;
     border: none;
-    border-radius: 20px;
-    background: #fff;
-    box-shadow: 0 4px 0 #c9d1e0;
+    border-radius: var(--rayon-carte);
+    background: var(--liste-fond);
+    box-shadow: 0 4px 0 var(--carte-ombre);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -200,19 +215,28 @@
   .carte-liste .nom {
     font-size: 1.3rem;
     font-weight: 800;
-    color: #1d2433;
+    color: var(--texte);
   }
   .carte-liste .etat {
     font-size: 0.95rem;
-    color: #2f7d4a;
+    color: var(--succes-texte);
     font-weight: 700;
   }
   .carte-liste.acquise {
-    background: #eef8f0;
+    background: var(--acquise-fond);
+  }
+  .carte-liste.reussie {
+    background: var(--reussie-fond);
+    border: 3px solid var(--reussie-bord);
+    box-shadow: 0 4px 0 var(--reussie-ombre);
+  }
+  .carte-liste .animal {
+    font-size: 2rem;
+    line-height: 1;
   }
   .carte-liste.hasard {
-    background: #fff4d6;
-    box-shadow: 0 4px 0 #e6c66a;
+    background: var(--hasard-fond);
+    box-shadow: 0 4px 0 var(--hasard-ombre);
   }
   .bas {
     display: flex;
@@ -230,7 +254,7 @@
     flex-direction: column;
     align-items: center;
     font-size: 2rem;
-    background: #fff;
+    background: var(--carte);
     border-radius: 12px;
     padding: 6px 10px;
   }
