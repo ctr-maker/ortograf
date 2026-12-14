@@ -1,0 +1,8 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "ortograf-dev", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5173", "--strictPort"], "port": 5173 },
+    { "name": "ortograf-dev-vierge", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev", "--", "--port", "5175", "--strictPort", "--bypass-lock"], "port": 5175 },
+    { "name": "ortograf-preview", "runtimeExecutable": "npm", "runtimeArgs": ["run", "preview", "--", "--port", "4173", "--strictPort"], "port": 4173 }
+  ]
+}
